@@ -1,0 +1,119 @@
+"""Quadrotor in MuJoCo with a velocity-command flight controller.
+
+Commands are (vx, vy, vz, yaw_rate) in the drone's heading frame:
+vx forward, vy left, vz up (m/s), yaw_rate CCW (rad/s). Zero = hover in place.
+"""
+import math
+
+import mujoco
+import numpy as np
+
+L, K_YAW = 0.1, 0.02  # motor offset from centre (m), yaw torque per newton of thrust
+SPIN = np.array([1, -1, 1, -1])  # adjacent rotors spin opposite ways
+XY = np.array([[L, L], [-L, L], [-L, -L], [L, -L]])
+G = 9.81
+MASS = 0.5
+F_MAX = 4.0  # per-motor thrust limit (N); hover needs ~1.2
+
+XML = f"""
+<mujoco model="quad">
+  <option timestep="0.004"/>
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1=".5 .7 .9" rgb2=".1 .1 .2" width="512" height="512"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1=".25 .35 .45" rgb2=".15 .25 .35" width="300" height="300"/>
+    <material name="grid" texture="grid" texrepeat="10 10" reflectance=".1"/>
+  </asset>
+  <worldbody>
+    <light pos="0 0 6" dir="0 0 -1" directional="true"/>
+    <geom type="plane" size="30 30 .1" material="grid"/>
+    <geom type="box" pos="4 0 .5" size=".3 .3 .5" rgba="1 .3 .3 1"/>
+    <geom type="box" pos="0 4 1" size=".3 .3 1" rgba=".3 1 .3 1"/>
+    <geom type="box" pos="-4 0 1.5" size=".3 .3 1.5" rgba=".3 .3 1 1"/>
+    <geom type="box" pos="0 -4 .75" size=".3 .3 .75" rgba="1 1 .3 1"/>
+    <body name="quad" pos="0 0 0.05">
+      <freejoint/>
+      <inertial pos="0 0 0" mass="{MASS}" diaginertia="0.003 0.003 0.006"/>
+      <geom type="box" size=".05 .05 .015" rgba=".2 .2 .2 1"/>
+      <geom type="box" pos=".07 0 0" size=".03 .015 .01" rgba="1 .2 .2 1" contype="0" conaffinity="0"/>
+      <geom type="capsule" fromto="-.1 -.1 0 .1 .1 0" size=".008" rgba=".5 .5 .5 1" contype="0" conaffinity="0"/>
+      <geom type="capsule" fromto="-.1 .1 0 .1 -.1 0" size=".008" rgba=".5 .5 .5 1" contype="0" conaffinity="0"/>
+      {"".join(f'<geom type="cylinder" pos="{x} {y} .01" size=".05 .004" rgba=".9 .9 .9 .5" contype="0" conaffinity="0"/><site name="m{i}" pos="{x} {y} 0"/>' for i, (x, y) in enumerate(XY))}
+    </body>
+  </worldbody>
+  <actuator>
+    {"".join(f'<motor name="m{i}" site="m{i}" gear="0 0 1 0 0 {K_YAW * SPIN[i]}" ctrlrange="0 {F_MAX}"/>' for i in range(4))}
+  </actuator>
+</mujoco>
+"""
+
+# wrench [thrust, roll torque, pitch torque, yaw torque] = A @ motor thrusts
+_A = np.array([np.ones(4), XY[:, 1], -XY[:, 0], K_YAW * SPIN])
+_A_INV = np.linalg.inv(_A)
+
+
+def euler(q):
+    w, x, y, z = q
+    return (math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)),
+            math.asin(max(-1, min(1, 2 * (w * y - z * x)))),
+            math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+
+
+def wrap(a):
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+class Drone:
+    def __init__(self, hover_height=1.0):
+        self.model = mujoco.MjModel.from_xml_string(XML)
+        self.data = mujoco.MjData(self.model)
+        self.body = self.model.body("quad").id
+        self.hover_height = hover_height
+        self.reset()
+
+    def reset(self):
+        mujoco.mj_resetData(self.model, self.data)
+        self.data.qpos[2] = 0.05
+        self.data.qpos[3] = 1  # identity quaternion
+        self.z_des, self.yaw_des = self.hover_height, 0.0  # auto-takeoff to hover_height
+        mujoco.mj_forward(self.model, self.data)
+
+    @property
+    def pos(self):
+        return self.data.qpos[:3]
+
+    @property
+    def yaw(self):
+        return euler(self.data.qpos[3:7])[2]
+
+    def advance(self, cmd, seconds):
+        for _ in range(max(1, round(seconds / self.model.opt.timestep))):
+            self._control(cmd)
+            mujoco.mj_step(self.model, self.data)
+
+    def _control(self, cmd):
+        vx, vy, vz, wz = cmd
+        dt = self.model.opt.timestep
+        d = self.data
+        roll, pitch, yaw = euler(d.qpos[3:7])
+        v, omega = d.qvel[:3], d.qvel[3:6]  # world-frame velocity, body-frame rates
+
+        # altitude hold: stick moves the target height
+        self.z_des = max(0.0, self.z_des + vz * dt)
+        az = 6.0 * (self.z_des - d.qpos[2]) + 4.0 * (vz - v[2])
+        thrust = MASS * (G + az) / max(math.cos(roll) * math.cos(pitch), 0.5)
+
+        # heading-frame velocity command -> world, then -> desired acceleration
+        c, s = math.cos(yaw), math.sin(yaw)
+        v_des = np.array([c * vx - s * vy, s * vx + c * vy])
+        a = np.clip(2.0 * (v_des - v[:2]), -0.3 * G, 0.3 * G)
+        a_fwd, a_left = c * a[0] + s * a[1], -s * a[0] + c * a[1]
+        pitch_des, roll_des = a_fwd / G, -a_left / G  # small-angle tilt
+
+        self.yaw_des = wrap(self.yaw_des + wz * dt)
+        wrench = np.array([
+            thrust,
+            0.7 * (roll_des - roll) - 0.063 * omega[0],
+            0.7 * (pitch_des - pitch) - 0.063 * omega[1],
+            0.15 * wrap(self.yaw_des - yaw) - 0.06 * omega[2],
+        ])
+        d.ctrl[:] = np.clip(_A_INV @ wrench, 0, F_MAX)
