@@ -26,7 +26,13 @@ Hand in the centre circle, a closed fist, or no hand = that stick centred (drone
 ## Files
 `drone.py` MuJoCo model + velocity controller, `hands.py` webcam to commands, `main.py` the loop.
 
-## Why not ROS2
-ROS2 + Gazebo on native Windows is unsupported/painful and WSL has no easy webcam/GUI path.
-`hands.py` outputs a plain `(vx, vy, vz, yaw_rate)` vector, so it can publish a `geometry_msgs/Twist`
-later (e.g. in WSL or on a Linux machine) without changing the tracking code.
+## ROS2 bridge (WSL)
+The webcam stays on Windows; the commands are streamed over UDP to a ROS2 Jazzy node in WSL that publishes `geometry_msgs/Twist` on `/cmd_vel`
+(`linear.x/y/z` = forward/left/up m/s, `angular.z` = yaw rad/s).
+```
+# WSL:     source /opt/ros/jazzy/setup.bash && python3 ros2_bridge.py
+# Windows: .venv\Scripts\python main.py --ros
+# WSL:     ros2 topic echo /cmd_vel
+```
+`--ros` finds WSL's IP itself (WSL2 does not forward UDP via localhost). The bridge publishes zeros if packets stop for 0.5 s.
+ROS2 on native Windows is unsupported, hence the split.
