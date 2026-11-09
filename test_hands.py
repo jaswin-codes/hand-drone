@@ -11,25 +11,25 @@ from hands import Events, HandPilot, OneEuro, Sticks, gesture
 S = 0.15  # palm size in image fractions
 
 
-def hand(x, y, fingers=(1, 1, 1, 1), thumb="out", gap=None, rot=0.0):
-    """Synthetic 21 landmarks. (x, y) = palm centre (landmark 9); wrist is S below it.
+def hand(x, y, fingers=(1, 1, 1, 1), thumb="out", gap=None, rot=0.0, sz=S):
+    """Synthetic 21 landmarks. (x, y) = palm centre (landmark 9); wrist is sz below it.
     fingers = extended flags for index..pinky; thumb in out | tucked | down; gap = pinch gap in palm sizes;
-    rot = clockwise on-screen roll of the hand in rad (rotates the index/pinky knuckle line)."""
+    sz = palm size; rot = clockwise on-screen roll of the hand in rad (rotates the index/pinky knuckle line)."""
     lm = [P(x=x, y=y) for _ in range(21)]
-    lm[0] = P(x=x, y=y + S)
+    lm[0] = P(x=x, y=y + sz)
     for i, (tip, pip) in enumerate(hands.FINGERS):
-        fx = x + (i - 1.5) * 0.3 * S
-        lm[pip] = P(x=fx, y=y + S - 1.2 * S)
-        lm[tip] = P(x=fx, y=y + S - (2.0 if fingers[i] else 0.5) * S)
+        fx = x + (i - 1.5) * 0.3 * sz
+        lm[pip] = P(x=fx, y=y + sz - 1.2 * sz)
+        lm[tip] = P(x=fx, y=y + sz - (2.0 if fingers[i] else 0.5) * sz)
     t = {"out": ((-.4, .6), (-.7, .4), (-1.0, .3)),
          "tucked": ((-.4, .6), (-.3, .5), (-.15, .55)),
          "down": ((-.3, .8), (-.3, 1.3), (-.3, 1.8))}[thumb if gap is None else "out"]
     for i, (dx, dy) in zip((2, 3, 4), t):
-        lm[i] = P(x=x + dx * S, y=y + dy * S)
+        lm[i] = P(x=x + dx * sz, y=y + dy * sz)
     if gap is not None:  # thumb tip meets index tip
-        lm[4] = P(x=lm[8].x + gap * S, y=lm[8].y)
+        lm[4] = P(x=lm[8].x + gap * sz, y=lm[8].y)
     c, s_ = np.cos(rot), np.sin(rot)
-    lm[5], lm[17] = (P(x=x + sgn * 0.4 * S * c, y=y + sgn * 0.4 * S * s_) for sgn in (-1, 1))
+    lm[5], lm[17] = (P(x=x + sgn * 0.4 * sz * c, y=y + sgn * 0.4 * sz * s_) for sgn in (-1, 1))
     return lm
 
 
@@ -115,6 +115,17 @@ st = Sticks(tilt=True)
 run(st, lambda: [hand(.75, .5)], frames=3, world_fn=lambda: world(0))
 cmd = run(st, lambda: [hand(.75, .5, rot=0.6)], t0=1, world_fn=lambda: world(0.6))
 assert cmd[0] > 1.8 and cmd[1] < -1.8, f"tilt works with the open-hand clutch: {cmd}"
+
+# ---- stick travel: palm-relative for far/small hands, capped for a hand close to the camera
+for size, travel in ((0.08, 0.08), (0.15, 0.15), (0.35, 0.2)):  # (palm size, travel for a full stick)
+    st = Sticks()
+    run(st, lambda: [hand(.75, .6, sz=size)], frames=3)
+    cmd = run(st, lambda: [hand(.75, .6 - travel, sz=size)], t0=1)
+    assert cmd[0] > 1.9, f"palm {size}: moving {travel} should give a full stick, got {cmd[0]:.2f}"
+    st = Sticks()
+    run(st, lambda: [hand(.75, .6, sz=size)], frames=3)
+    cmd = run(st, lambda: [hand(.75, .6 - travel / 2, sz=size)], t0=1)
+    assert 0.5 < cmd[0] < 1.4, f"palm {size}: half travel should be about half stick, got {cmd[0]:.2f}"
 
 # ---- --tilt: wrist roll drives the left/right axis, sliding sideways does not
 st = Sticks(tilt=True, clutch="pinch")

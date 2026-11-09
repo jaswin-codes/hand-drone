@@ -23,7 +23,8 @@ MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "hand
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
 MAX_SPEED, MAX_CLIMB, MAX_YAW = 2.0, 1.0, 1.5
 DEADZONE = 0.15
-GRAB_RANGE = 1.5  # hand travel, in palm sizes, for a full stick (palm-relative, so distance to camera doesn't matter)
+GRAB_RANGE = 1.0  # hand travel, in palm sizes, for a full stick (palm-relative, so a far-away small hand still works)
+MAX_RANGE = 0.2  # ...but never more than this fraction of the image: a hand close to the camera has a huge palm and would run out of frame
 PINCH_ON, PINCH_OFF = 0.3, 0.5  # thumb-index gap / palm size; hysteresis stops flicker at the threshold
 TAKEOFF_HOLD, LAND_HOLD = 1.5, 0.8  # seconds a gesture must be held
 TILT_RANGE = 0.6  # wrist roll / pitch (rad, ~35 deg) for a full stick in --tilt mode
@@ -139,8 +140,9 @@ class Sticks:
                 if self.tilt and w and p0 is None:  # world data appeared mid-grab: anchor now so the stick doesn't jump
                     p0 = pitch(w)
                     self.grab[side] = (ax, ay, s, fu, fv, r0, p0)
-                dx = _wrap(roll(lm) - r0) / TILT_RANGE if self.tilt else (x - ax) / (GRAB_RANGE * s)
-                dy = _wrap(pitch(w) - p0) / TILT_RANGE if self.tilt and w else (ay - y) / (GRAB_RANGE * s)
+                rng = min(GRAB_RANGE * s, MAX_RANGE)
+                dx = _wrap(roll(lm) - r0) / TILT_RANGE if self.tilt else (x - ax) / rng
+                dy = _wrap(pitch(w) - p0) / TILT_RANGE if self.tilt and w else (ay - y) / rng
                 u, v = fu(dx, t), fv(dy, t)
                 self.dbg[side] = (math.degrees(dx * TILT_RANGE), math.degrees(dy * TILT_RANGE)) if self.tilt and w else None
                 if side:
