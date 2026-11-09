@@ -1,6 +1,7 @@
 """Fly the simulated drone with your hands: python main.py  (q in the camera window quits, r resets)
-Pinch to grab a stick; open palm to take off, thumbs-down to land (see hands.py).
+Open hand to grab a stick (--pinch: pinch instead), fist to let go; hold an open palm to take off, thumbs-down to land (see hands.py).
 Camera and hand tracking run on their own thread; physics and viewer run at a fixed rate.
+--pinch: grab with a thumb-index pinch instead of an open hand.
 --tilt: control by hand tilt (wrist roll + finger pitch) instead of hand position.
 --game: race through gates against the clock and your ghost (game.py).
 --ros: the sim flies on /cmd_vel from the ROS2 bridge (ros2_bridge.py in WSL) instead of straight from the hands."""
@@ -21,7 +22,7 @@ DT = 4 * 0.004  # four physics steps per frame, ~62 Hz
 
 cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 assert cap.isOpened(), "cannot open webcam 0"
-pilot, drone = HandPilot(cap, tilt="--tilt" in sys.argv), Drone(landed=True)
+pilot, drone = HandPilot(cap, tilt="--tilt" in sys.argv, clutch="pinch" if "--pinch" in sys.argv else "palm"), Drone(landed=True)
 seen, blank = 0, np.zeros((480, 640, 3), np.uint8)
 race = game.Race(DT) if "--game" in sys.argv else None
 # WSL2 does not forward UDP from Windows localhost, so target WSL's own (per-boot) IP

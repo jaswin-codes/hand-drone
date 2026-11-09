@@ -57,11 +57,11 @@ assert gesture(hand(.5, .5, (1, 1, 1, 1), "tucked")) == "other"  # four fingers,
 assert gesture(hand(.5, .5, (1, 0, 0, 0), "out", gap=0.1)) == "pinch"
 
 # ---- clutch + relative sticks: nothing moves unless pinching
-st = Sticks()
+st = Sticks(clutch="pinch")
 assert not run(st, lambda: [hand(.75, .3)]).any(), "open hand far from centre must not command"
 assert not st.grab
 
-st = Sticks()
+st = Sticks(clutch="pinch")
 assert not run(st, lambda: [hand(.9, .8, gap=0.1)], frames=5).any(), "neutral = where the pinch started"
 cmd = run(st, lambda: [hand(.9, .8 - 1.5 * S, gap=0.1)], t0=1)  # move up one full stick range
 assert cmd[0] > 1.8 and cmd[1] == 0 and not cmd[2:].any(), f"right pinch up = forward: {cmd}"
@@ -69,7 +69,7 @@ cmd = run(st, lambda: [hand(.9 - 0.3 * S, .8, gap=0.1)], t0=3)  # lands exactly 
 assert cmd[1] > 0 and cmd[0] == 0, f"right pinch left = strafe left (vy>0): {cmd}"
 assert not run(st, lambda: [hand(.9, .8)], t0=5).any() and not st.grab, "release = centred"
 
-st = Sticks()
+st = Sticks(clutch="pinch")
 run(st, lambda: [hand(.2, .6, gap=0.1)], frames=3)
 cmd = run(st, lambda: [hand(.2, .6 - 1.5 * S, gap=0.1)], t0=1)
 assert cmd[2] > 0.9 and not cmd[[0, 1, 3]].any(), f"left pinch up = climb: {cmd}"
@@ -77,7 +77,7 @@ cmd = run(st, lambda: [hand(.2 - 1.5 * S, .6, gap=0.1)], t0=3)
 assert cmd[3] > 1.2 and not cmd[:3].any(), f"left pinch to screen-left = yaw CCW: {cmd}"
 assert not st.update(9.0, [])[0].any() and not st.grab, "lost hand = centred"
 
-st = Sticks()
+st = Sticks(clutch="pinch")
 run(st, lambda: [hand(.75, .5, gap=0.4)], frames=3)
 assert not st.grab, "gap between ON and OFF must not start a grab"
 run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, t0=1)
@@ -86,12 +86,42 @@ assert st.grab, "gap between ON and OFF must not release a grab (hysteresis)"
 run(st, lambda: [hand(.75, .5, gap=0.8)], frames=3, t0=3)
 assert not st.grab
 
-# ---- --tilt: wrist roll drives the left/right axis, sliding sideways does not
+# ---- default clutch = open hand: grab by showing it, let go with a fist
+OPEN, THREE, TWO = (1, 1, 1, 1), (1, 1, 1, 0), (1, 1, 0, 0)
+FIST = dict(fingers=(0, 0, 0, 0), thumb="tucked")
+st = Sticks()
+assert not st.update(0, [])[0].any() and not st.grab, "no hands = centred"
+assert not run(st, lambda: [hand(.9, .8)], frames=5).any() and st.grab, "open hand grabs where it appears: neutral there, no jump"
+cmd = run(st, lambda: [hand(.9, .8 - 1.5 * S)], t0=1)
+assert cmd[0] > 1.8 and not cmd[1:].any(), f"open hand up = forward: {cmd}"
+cmd = run(st, lambda: [hand(.9 - 1.5 * S, .8 - 1.5 * S)], t0=3)
+assert cmd[1] > 1.8, f"open hand moved left = strafe left: {cmd}"
+assert not run(st, lambda: [hand(.9 - 1.5 * S, .8 - 1.5 * S, **FIST)], t0=5).any() and not st.grab, "fist lets go"
+assert not run(st, lambda: [hand(.9, .5, **FIST)], t0=7).any() and not st.grab, "a fist never grabs"
+assert not run(st, lambda: [hand(.9, .5, fingers=TWO, thumb="tucked")], t0=9).any() and not st.grab, "two fingers (peace sign) never grab"
+run(st, lambda: [hand(.9, .5, fingers=THREE, thumb="tucked")], t0=11)
+assert st.grab, "a relaxed hand with 3 fingers out grabs"
+run(st, lambda: [hand(.9, .5, fingers=TWO, thumb="tucked")], t0=13)
+assert st.grab, "hysteresis: closing a little keeps the grab"
+run(st, lambda: [hand(.9, .5, fingers=(1, 0, 0, 0), thumb="tucked")], t0=15)
+assert not st.grab, "closing further lets go"
+run(st, lambda: [hand(.9, .5, **dict(FIST, thumb="down"))], t0=17)
+assert not st.grab, "thumbs-down (landing gesture) never grabs"
+st = Sticks()
+run(st, lambda: [hand(.2, .6)], frames=3)
+cmd = run(st, lambda: [hand(.2, .6 - 1.5 * S)], t0=1)
+assert cmd[2] > 0.9 and not cmd[[0, 1, 3]].any(), f"left open hand up = climb: {cmd}"
 st = Sticks(tilt=True)
+run(st, lambda: [hand(.75, .5)], frames=3, world_fn=lambda: world(0))
+cmd = run(st, lambda: [hand(.75, .5, rot=0.6)], t0=1, world_fn=lambda: world(0.6))
+assert cmd[0] > 1.8 and cmd[1] < -1.8, f"tilt works with the open-hand clutch: {cmd}"
+
+# ---- --tilt: wrist roll drives the left/right axis, sliding sideways does not
+st = Sticks(tilt=True, clutch="pinch")
 run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3)
 cmd = run(st, lambda: [hand(.75 + 1.5 * S, .5, gap=0.1)], t0=1)
 assert not cmd.any(), f"tilt mode must ignore sideways sliding: {cmd}"
-st = Sticks(tilt=True)
+st = Sticks(tilt=True, clutch="pinch")
 run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, world_fn=lambda: world(0))
 cmd = run(st, lambda: [hand(.9, .2, gap=0.1)], t0=1, world_fn=lambda: world(0))
 assert not cmd.any(), f"tilt mode with world landmarks must ignore position entirely: {cmd}"
@@ -101,17 +131,17 @@ cmd = run(st, lambda: [hand(.75, .5, gap=0.1, rot=-0.6)], t0=5)
 assert cmd[1] > 1.8, f"anticlockwise = strafe left: {cmd}"
 cmd = run(st, lambda: [hand(.75, .5 - 1.5 * S, gap=0.1)], t0=7)
 assert cmd[0] > 1.8 and abs(cmd[1]) < 1e-6, f"without world landmarks up/down falls back to position: {cmd}"
-st = Sticks(tilt=True)
+st = Sticks(tilt=True, clutch="pinch")
 run(st, lambda: [hand(.2, .5, gap=0.1)], frames=3)
 cmd = run(st, lambda: [hand(.2, .5, gap=0.1, rot=0.6)], t0=1)
 assert cmd[3] < -1.2, f"left hand rolled clockwise = yaw right (negative): {cmd}"
-st = Sticks(tilt=True)  # angle wraps at +-pi: 3.0 -> -3.0 rad is a small clockwise turn, not a huge anticlockwise one
+st = Sticks(tilt=True, clutch="pinch")  # angle wraps at +-pi: 3.0 -> -3.0 rad is a small clockwise turn, not a huge anticlockwise one
 run(st, lambda: [hand(.75, .5, gap=0.1, rot=3.0)], frames=3)
 cmd = run(st, lambda: [hand(.75, .5, gap=0.1, rot=3.0 + 0.28)], t0=1)
 assert -1.2 < cmd[1] < -0.3, f"wrap-around: {cmd}"
 
 # ---- --tilt pitch: fingers tipped toward the camera = forward (right hand) / climb (left hand)
-st = Sticks(tilt=True)
+st = Sticks(tilt=True, clutch="pinch")
 run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, world_fn=lambda: world(0.1))  # grab with the hand already tipped a bit
 cmd = run(st, lambda: [hand(.75, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.1 + 0.6))
 assert cmd[0] > 1.8 and abs(cmd[1]) < 1e-6, f"right hand tipped toward camera = forward: {cmd}"
@@ -121,21 +151,21 @@ cmd = run(st, lambda: [hand(.75, .5, gap=0.1)], t0=5, world_fn=lambda: world(0.1
 assert not cmd.any(), f"tiny tilt stays inside the deadzone: {cmd}"
 cmd = run(st, lambda: [hand(.75, .5, gap=0.1, rot=0.6)], t0=7, world_fn=lambda: world(0.1 + 0.6))
 assert cmd[0] > 1.8 and cmd[1] < -1.8, f"roll and pitch together: {cmd}"
-st = Sticks(tilt=True)
+st = Sticks(tilt=True, clutch="pinch")
 run(st, lambda: [hand(.2, .5, gap=0.1)], frames=3, world_fn=lambda: world(0))
 cmd = run(st, lambda: [hand(.2, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.6))
 assert cmd[2] > 0.9 and not cmd[[0, 1, 3]].any(), f"left hand tipped toward camera = climb: {cmd}"
-st = Sticks(tilt=False)  # normal mode ignores world landmarks
+st = Sticks(tilt=False, clutch="pinch")  # normal mode ignores world landmarks
 run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, world_fn=lambda: world(0))
 assert not run(st, lambda: [hand(.75, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.6)).any(), "pitch must not matter without --tilt"
 for _ in range(3):  # world landmark noise is smoothed: +-0.05 rad of jitter must not flicker past the deadzone often
-    st = Sticks(tilt=True)
+    st = Sticks(tilt=True, clutch="pinch")
     rng = np.random.default_rng(1)
     run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, world_fn=lambda: world(0))
     out = [st.update(1 + k / 30, [hand(.75, .5, gap=0.1)], [world(rng.normal(0, 0.05))])[0][0] for k in range(60)]
     assert np.abs(out[15:]).max() < 0.5, f"pitch noise leaks into the stick: {np.abs(out[15:]).max():.2f}"
 
-st = Sticks(tilt=True)  # live readout: filled while grabbed, cleared on release, drawable
+st = Sticks(tilt=True, clutch="pinch")  # live readout: filled while grabbed, cleared on release, drawable
 run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, world_fn=lambda: world(0))
 run(st, lambda: [hand(.75, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.3))
 assert st.dbg[True][1] > 5, f"pitch readout: {st.dbg}"
@@ -144,7 +174,7 @@ assert frame.any(), "overlay drawn"
 st.update(9.0, [hand(.75, .5)], [world(0)])
 assert not st.dbg, "readout cleared on release"
 
-st = Sticks(tilt=True)  # world data arriving mid-grab must not make the stick jump
+st = Sticks(tilt=True, clutch="pinch")  # world data arriving mid-grab must not make the stick jump
 run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3)
 cmd = run(st, lambda: [hand(.75, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.5))
 assert not cmd.any() and max(abs(v) for v in st.dbg[True]) < 1, f"stick jumped when world landmarks appeared: {cmd} {st.dbg}"

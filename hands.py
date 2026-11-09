@@ -3,8 +3,8 @@
 The (mirrored) camera image is split in two halves:
   left-half hand : up/down = climb/descend, left/right = yaw
   right-half hand: up/down = forward/back,  left/right = strafe
-Pinch thumb and index to grab a stick. Its neutral is where you pinched, so rest your hand anywhere;
-release (or lose the hand) = stick centred. Open palm held 1.5 s while landed = take off;
+Show an open hand to grab a stick (--pinch: pinch thumb and index instead). Its neutral is where you grabbed,
+so rest your hand anywhere; close it to a fist (or lower it out of view) to let go = stick centred. Open palm held 1.5 s while landed = take off;
 thumbs-down held 0.8 s while flying = land.
 """
 import math
@@ -65,10 +65,15 @@ def pinch_ratio(lm):
     return np.linalg.norm(_p(lm, 4) - _p(lm, 8)) / palm_size(lm)
 
 
+def extended(lm):
+    """Number of fingers (0-4, thumb ignored) whose tip is farther from the wrist than its middle joint."""
+    wrist = _p(lm, 0)
+    return sum(np.linalg.norm(_p(lm, t) - wrist) > np.linalg.norm(_p(lm, p) - wrist) for t, p in FINGERS)
+
+
 def gesture(lm):
     """'pinch' | 'thumbs_down' | 'palm' | 'fist' | 'other' for one hand's 21 landmarks."""
-    wrist = _p(lm, 0)
-    ext = sum(np.linalg.norm(_p(lm, t) - wrist) > np.linalg.norm(_p(lm, p) - wrist) for t, p in FINGERS)
+    wrist, ext = _p(lm, 0), extended(lm)
     s = palm_size(lm)
     if pinch_ratio(lm) < PINCH_ON:
         return "pinch"
@@ -100,12 +105,14 @@ class OneEuro:
 
 
 class Sticks:
-    """Pinch clutch + relative sticks. update() -> (cmd, info); info[side] = (x, y, grabbed, anchor).
+    """Clutch + relative sticks. update() -> (cmd, info); info[side] = (x, y, grabbed, anchor).
+    clutch="palm": an open hand (3+ fingers out) grabs, a fist (0-1 fingers) lets go, 2 keeps the current state.
+    clutch="pinch": thumb-index pinch grabs.
     tilt=True: both axes come from the hand's tilt instead of its position: wrist roll for left/right,
     pitch (fingers toward/away from the camera) for up/down. Without world landmarks, up/down falls back to position."""
 
-    def __init__(self, tilt=False):
-        self.tilt = tilt
+    def __init__(self, tilt=False, clutch="palm"):
+        self.tilt, self.clutch = tilt, clutch
         self.dbg = {}  # side -> (roll, pitch) change since the grab, in degrees (--tilt readout for live tuning)
         self.grab = {}  # side (False=left, True=right) -> (anchor x, anchor y, palm size, filter u, filter v, anchor roll, anchor pitch)
 
@@ -118,8 +125,14 @@ class Sticks:
             if side in seen:
                 continue  # one hand per half
             seen.add(side)
-            r = pinch_ratio(lm)
-            if r < PINCH_ON or (side in self.grab and r < PINCH_OFF):
+            held = side in self.grab
+            if self.clutch == "pinch":
+                r = pinch_ratio(lm)
+                on = r < PINCH_ON or (held and r < PINCH_OFF)
+            else:
+                n = extended(lm)
+                on = n >= 3 or (held and n >= 2)
+            if on:
                 if side not in self.grab:
                     self.grab[side] = (x, y, palm_size(lm), OneEuro(), OneEuro(), roll(lm), pitch(w) if w else None)
                 ax, ay, s, fu, fv, r0, p0 = self.grab[side]
@@ -168,7 +181,7 @@ Reading = namedtuple("Reading", "seq stamp cmd engaged event frame")
 class HandPilot:
     """Runs camera + hand detection on its own thread so the simulation never waits for the webcam."""
 
-    def __init__(self, cap, tilt=False):
+    def __init__(self, cap, tilt=False, clutch="palm"):
         if not os.path.exists(MODEL):
             print("downloading hand model (7.5 MB)...")
             os.makedirs(os.path.dirname(MODEL), exist_ok=True)
@@ -176,7 +189,7 @@ class HandPilot:
         self.landmarker = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=MODEL),
             running_mode=vision.RunningMode.VIDEO, num_hands=2))
-        self.cap, self.sticks, self.events = cap, Sticks(tilt), Events()
+        self.cap, self.sticks, self.events = cap, Sticks(tilt, clutch), Events()
         self.flying, self.error = False, None  # main thread sets flying; the worker records any crash in error
         self.reading = Reading(0, 0.0, np.zeros(4), False, None, None)
         threading.Thread(target=self._run, daemon=True).start()
