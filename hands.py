@@ -121,12 +121,15 @@ class Sticks:
             r = pinch_ratio(lm)
             if r < PINCH_ON or (side in self.grab and r < PINCH_OFF):
                 if side not in self.grab:
-                    self.grab[side] = (x, y, palm_size(lm), OneEuro(), OneEuro(), roll(lm), pitch(w) if w else 0.0)
+                    self.grab[side] = (x, y, palm_size(lm), OneEuro(), OneEuro(), roll(lm), pitch(w) if w else None)
                 ax, ay, s, fu, fv, r0, p0 = self.grab[side]
+                if self.tilt and w and p0 is None:  # world data appeared mid-grab: anchor now so the stick doesn't jump
+                    p0 = pitch(w)
+                    self.grab[side] = (ax, ay, s, fu, fv, r0, p0)
                 dx = _wrap(roll(lm) - r0) / TILT_RANGE if self.tilt else (x - ax) / (GRAB_RANGE * s)
                 dy = _wrap(pitch(w) - p0) / TILT_RANGE if self.tilt and w else (ay - y) / (GRAB_RANGE * s)
                 u, v = fu(dx, t), fv(dy, t)
-                self.dbg[side] = (math.degrees(dx * TILT_RANGE), math.degrees(dy * TILT_RANGE)) if self.tilt else None
+                self.dbg[side] = (math.degrees(dx * TILT_RANGE), math.degrees(dy * TILT_RANGE)) if self.tilt and w else None
                 if side:
                     cmd[0], cmd[1] = MAX_SPEED * stick(v), -MAX_SPEED * stick(u)
                 else:

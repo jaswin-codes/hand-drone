@@ -144,6 +144,11 @@ assert frame.any(), "overlay drawn"
 st.update(9.0, [hand(.75, .5)], [world(0)])
 assert not st.dbg, "readout cleared on release"
 
+st = Sticks(tilt=True)  # world data arriving mid-grab must not make the stick jump
+run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3)
+cmd = run(st, lambda: [hand(.75, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.5))
+assert not cmd.any() and max(abs(v) for v in st.dbg[True]) < 1, f"stick jumped when world landmarks appeared: {cmd} {st.dbg}"
+
 # ---- takeoff / land: only the right gesture, held long enough, in the right state
 def fires(pose, flying, seconds=5.0, step=0.1):
     ev = Events()
