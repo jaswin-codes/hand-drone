@@ -1,9 +1,6 @@
 """Fly the simulated drone with your hands: python main.py  (q in the camera window quits, r resets)
-Add --ros to also stream the commands over UDP to ros2_bridge.py (running in WSL)."""
-import socket
-import struct
-import subprocess
-import sys
+Pinch to grab a stick; open palm to take off, thumbs-down to land (see hands.py).
+Camera and hand tracking run on their own thread; physics and viewer run at a fixed rate."""
 import time
 
 import cv2
@@ -13,31 +10,30 @@ import numpy as np
 from drone import Drone
 from hands import HandPilot
 
+DT = 4 * 0.004  # four physics steps per frame, ~62 Hz
+
 cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 assert cap.isOpened(), "cannot open webcam 0"
-pilot, drone = HandPilot(), Drone()
-cmd, t0 = np.zeros(4), time.perf_counter()
-udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if "--ros" in sys.argv else None
-# WSL2 does not forward UDP from Windows localhost, so target WSL's own (per-boot) IP
-wsl_ip = subprocess.check_output(["wsl", "hostname", "-I"], text=True).split()[0] if udp else None
+pilot, drone = HandPilot(cap), Drone(landed=True)
+seen, blank = 0, np.zeros((480, 640, 3), np.uint8)
 
 with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
     viewer.cam.type, viewer.cam.trackbodyid = mujoco.mjtCamera.mjCAMERA_TRACKING, drone.body
     viewer.cam.distance, viewer.cam.elevation = 2.5, -20
+    next_t = time.perf_counter()
     while viewer.is_running():
-        ok, frame = cap.read()
-        if not ok:
-            break
-        now = time.perf_counter()
-        dt, t0 = min(now - t0, 0.1), now
-        target, frame = pilot.process(cv2.flip(frame, 1), int(now * 1000))
-        cmd += 0.3 * (target - cmd)  # smooth jittery hand tracking
-        if udp:
-            udp.sendto(struct.pack("4f", *cmd), (wsl_ip, 9870))
+        r = pilot.latest()
+        if r.seq != seen and r.event:  # act on each camera frame's event once
+            drone.takeoff() if r.event == "takeoff" else drone.land()
+        seen = r.seq
+        pilot.flying = drone.flying
         with viewer.lock():
-            drone.advance(cmd, dt)
+            drone.advance(r.cmd, DT)
         viewer.cam.azimuth = np.degrees(drone.yaw)  # chase camera follows heading
         viewer.sync()
+        frame = blank if r.frame is None else r.frame.copy()
+        cv2.putText(frame, "FLYING" if drone.flying else "LANDED: hold open palm to take off", (10, 50),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0) if drone.flying else (0, 200, 255), 2)
         cv2.imshow("hands", frame)
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
@@ -45,5 +41,8 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
         if key == ord("r"):
             with viewer.lock():
                 drone.reset()
+        next_t += DT
+        time.sleep(max(0.0, next_t - time.perf_counter()))
+        next_t = max(next_t, time.perf_counter() - 0.1)  # don't spiral if a frame ran long
 cap.release()
 cv2.destroyAllWindows()
