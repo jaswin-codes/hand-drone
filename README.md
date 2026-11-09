@@ -13,13 +13,14 @@ The hand model (7.5 MB) downloads to `models/` on first run. Python 3.11 or 3.12
 Camera window: `q` quits, `r` resets the drone.
 
 ## Controls (the image is mirrored, like RC sticks)
-Pinch thumb and index to **grab** a stick; its neutral is where you pinched, so rest your hand anywhere. Release = stick centred.
+**Show an open hand to grab a stick**; its neutral is where it appeared, so rest your hand anywhere. **Close it to a fist** (or lower it out of view) to let go = stick centred.
+(Heads-up: an open hand in view steers, so make a fist when you want the drone to hold still. `--pinch` grabs with a thumb-index pinch instead.)
 | Hand | Move up / down | Move left / right |
 |------|----------------|-------------------|
 | Left half of image | climb / descend | yaw |
 | Right half of image | forward / back | strafe |
 
-The drone starts landed. **Open palm held 1.5 s** = take off. **Thumbs-down held 0.8 s** (while flying) = land.
+The drone starts landed. **Open palm held 1.5 s** = take off (sticks do nothing while landed). **Thumbs-down held 0.8 s** (while flying) = land.
 Fist, peace sign and other shapes do nothing. If the camera stalls the sticks centre and the drone hovers.
 `--tilt`: control by tilting the hand instead of moving it. Wrist roll (turn the hand clockwise/anticlockwise on screen) = strafe right/left
 (right hand) or yaw right/left (left hand). Pitch (tip the fingers toward the camera) = forward (right hand) or climb (left hand);
@@ -56,12 +57,12 @@ Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face
 
 ## Live test checklist (needs your webcam)
 1. `.venv\Scripts\python main.py`: camera window shows two halves and "LANDED". Hold an open palm 1.5 s: drone takes off, status says FLYING.
-2. Pinch on the right half and push up: drone flies forward. Right: strafes right. Left half: up = climb, left = yaw anticlockwise.
-3. Release the pinch: drone hovers. Make a fist or peace sign: nothing happens. Thumbs-down 0.8 s: it lands.
-4. `.venv\Scripts\python main.py --tilt`: grab, then roll/tip the hand without moving it. Check the on-screen degrees move the right way
+2. Hold an open hand in the right half and move it up: drone flies forward. Right: strafes right. Left half: up = climb, left = yaw anticlockwise.
+3. Make a fist: drone hovers (a peace sign does nothing either). Thumbs-down 0.8 s: it lands.
+4. `.venv\Scripts\python main.py --tilt`: open your hand, then roll/tip the hand without moving it. Check the on-screen degrees move the right way
    (clockwise roll = positive degrees = strafe right; fingers toward camera = positive pitch = forward). Flip `PITCH_SIGN` if reversed.
 5. `.venv\Scripts\python main.py --game`: fly through the green gate; clock starts. Finish all 5; run again to see the ghost. `r` resets.
 6. ROS2: start `ros2_bridge.py` in WSL, then `.venv\Scripts\python main.py --ros`; the camera window says "ROS bridge: connected". Then
    `ros2 topic echo /odom` and fly; try `ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 1.0}}"` with hands idle.
 Knobs if it feels off (all in `hands.py`): `GRAB_RANGE` (hand travel per full stick), `TILT_RANGE` (radians per full stick; 0.6 is about 35 degrees),
-`DEADZONE`, `MAX_SPEED`/`MAX_CLIMB`/`MAX_YAW`, `PINCH_ON`/`PINCH_OFF`, `TAKEOFF_HOLD`/`LAND_HOLD`.
+`DEADZONE`, `MAX_SPEED`/`MAX_CLIMB`/`MAX_YAW`, `PINCH_ON`/`PINCH_OFF` (--pinch only), `TAKEOFF_HOLD`/`LAND_HOLD`.
