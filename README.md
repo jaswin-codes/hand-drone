@@ -1,7 +1,7 @@
 # hand-drone
 
 Fly a simulated quadrotor (MuJoCo) with your hands through the webcam (OpenCV + MediaPipe).
-Plain Python on Windows; no ROS2 (see note below).
+Plain Python on Windows; ROS2 is optional, through WSL (see below).
 
 ## Run
 ```
@@ -10,7 +10,7 @@ py -3.11 -m venv .venv
 .venv\Scripts\python main.py
 ```
 The hand model (7.5 MB) downloads to `models/` on first run. Python 3.11 or 3.12 needed (MediaPipe wheels).
-Camera window: `q` quits, `r` resets the drone. The drone auto-takes-off to 1 m.
+Camera window: `q` quits, `r` resets the drone.
 
 ## Controls (the image is mirrored, like RC sticks)
 Pinch thumb and index to **grab** a stick; its neutral is where you pinched, so rest your hand anywhere. Release = stick centred.
@@ -21,7 +21,8 @@ Pinch thumb and index to **grab** a stick; its neutral is where you pinched, so 
 
 The drone starts landed. **Open palm held 1.5 s** = take off. **Thumbs-down held 0.8 s** (while flying) = land.
 Fist, peace sign and other shapes do nothing. If the camera stalls the sticks centre and the drone hovers.
-Not built: palm-tilt control (needs MediaPipe depth, which is noisy and can't be checked without a real hand).
+`--tilt`: twist your wrist (roll the hand clockwise/anticlockwise on screen) instead of sliding left/right: clockwise = strafe right / yaw right.
+Not built: forward/back pitch tilt (needs MediaPipe depth, which is noisy and can't be checked without a real hand).
 
 ## Test
 `python test_drone.py` (headless flight checks), `python test_hands.py` (clutch, gestures, filter, camera safety), `python test_rosio.py` (wire format and link), `python test_game.py` (gate crossing, timer, best/ghost, and a pilot that flies the whole course). ROS2 end to end, in WSL: `bash test_ros.sh`.
