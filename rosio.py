@@ -12,6 +12,7 @@ import time
 import numpy as np
 
 PORT, STALE = 9870, 0.5
+LIMIT = np.array([5.0, 5.0, 3.0, 3.0])  # |vx|,|vy|,|vz| m/s and |yaw rate| rad/s a /cmd_vel publisher may ask for
 STATE, REPLY = struct.Struct("18f"), struct.Struct("4f")
 
 
@@ -52,9 +53,10 @@ class RosLink:
         self.sock.sendto(pack_state(hand_cmd, engaged, data.qpos[:3], data.qpos[3:7], data.qvel[:3], data.qvel[3:6]), self.addr)
         try:
             while True:  # keep the newest reply
-                reply = self.sock.recv(64)
-                if len(reply) == REPLY.size:
-                    self.cmd, self.last = np.array(REPLY.unpack(reply)), time.monotonic()
+                reply = self.sock.recv(65535)  # a short buffer makes Windows raise on bigger datagrams
+                cmd = np.array(REPLY.unpack(reply)) if len(reply) == REPLY.size else None
+                if cmd is not None and np.isfinite(cmd).all():  # NaN or inf from a /cmd_vel publisher must not reach the physics
+                    self.cmd, self.last = np.clip(cmd, -LIMIT, LIMIT), time.monotonic()
         except (BlockingIOError, ConnectionResetError):  # reset = nothing listening yet
             pass
         return self.cmd if self.alive else np.zeros(4)
