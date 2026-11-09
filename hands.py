@@ -26,7 +26,8 @@ DEADZONE = 0.15
 GRAB_RANGE = 1.5  # hand travel, in palm sizes, for a full stick (palm-relative, so distance to camera doesn't matter)
 PINCH_ON, PINCH_OFF = 0.3, 0.5  # thumb-index gap / palm size; hysteresis stops flicker at the threshold
 TAKEOFF_HOLD, LAND_HOLD = 1.5, 0.8  # seconds a gesture must be held
-TILT_RANGE = 0.6  # wrist roll (rad, ~35 deg) for a full stick in --tilt mode
+TILT_RANGE = 0.6  # wrist roll / pitch (rad, ~35 deg) for a full stick in --tilt mode
+PITCH_SIGN = 1  # flip to -1 if tipping the fingers toward the camera moves the stick the wrong way
 STALE = 0.5  # seconds without a camera frame before the sticks are forced to centre
 FINGERS = ((8, 6), (12, 10), (16, 14), (20, 18))  # (tip, middle joint)
 
@@ -48,6 +49,16 @@ def palm_size(lm):
 def roll(lm):
     """On-screen rotation of the hand (rad, clockwise positive): angle of the knuckle line index -> pinky."""
     return math.atan2(lm[17].y - lm[5].y, lm[17].x - lm[5].x)
+
+
+def pitch(w):
+    """Hand pitch (rad) from MediaPipe's metric world landmarks: wrist -> middle knuckle tipping toward the camera is positive.
+    World z is smaller nearer the camera; it is estimated, so it is noisy (the one-euro filter smooths it)."""
+    return PITCH_SIGN * math.atan2(-(w[9].z - w[0].z), -(w[9].y - w[0].y))
+
+
+def _wrap(a):
+    return (a + math.pi) % (2 * math.pi) - math.pi
 
 
 def pinch_ratio(lm):
@@ -90,15 +101,18 @@ class OneEuro:
 
 class Sticks:
     """Pinch clutch + relative sticks. update() -> (cmd, info); info[side] = (x, y, grabbed, anchor).
-    tilt=True: the left/right axis comes from wrist roll instead of sliding the hand."""
+    tilt=True: both axes come from the hand's tilt instead of its position: wrist roll for left/right,
+    pitch (fingers toward/away from the camera) for up/down. Without world landmarks, up/down falls back to position."""
 
     def __init__(self, tilt=False):
         self.tilt = tilt
-        self.grab = {}  # side (False=left, True=right) -> (anchor x, anchor y, palm size, filter u, filter v, anchor roll)
+        self.dbg = {}  # side -> (roll, pitch) change since the grab, in degrees (--tilt readout for live tuning)
+        self.grab = {}  # side (False=left, True=right) -> (anchor x, anchor y, palm size, filter u, filter v, anchor roll, anchor pitch)
 
-    def update(self, t, hands):
+    def update(self, t, hands, worlds=None):
         cmd, info, seen = np.zeros(4), {}, set()
-        for lm in hands:
+        for i, lm in enumerate(hands):
+            w = worlds[i] if worlds else None
             x, y = lm[9].x, lm[9].y  # middle-finger knuckle ~ palm centre
             side = x >= 0.5
             if side in seen:
@@ -107,10 +121,12 @@ class Sticks:
             r = pinch_ratio(lm)
             if r < PINCH_ON or (side in self.grab and r < PINCH_OFF):
                 if side not in self.grab:
-                    self.grab[side] = (x, y, palm_size(lm), OneEuro(), OneEuro(), roll(lm))
-                ax, ay, s, fu, fv, r0 = self.grab[side]
-                dx = ((roll(lm) - r0 + math.pi) % (2 * math.pi) - math.pi) / TILT_RANGE if self.tilt else (x - ax) / (GRAB_RANGE * s)
-                u, v = fu(dx, t), fv((ay - y) / (GRAB_RANGE * s), t)
+                    self.grab[side] = (x, y, palm_size(lm), OneEuro(), OneEuro(), roll(lm), pitch(w) if w else 0.0)
+                ax, ay, s, fu, fv, r0, p0 = self.grab[side]
+                dx = _wrap(roll(lm) - r0) / TILT_RANGE if self.tilt else (x - ax) / (GRAB_RANGE * s)
+                dy = _wrap(pitch(w) - p0) / TILT_RANGE if self.tilt and w else (ay - y) / (GRAB_RANGE * s)
+                u, v = fu(dx, t), fv(dy, t)
+                self.dbg[side] = (math.degrees(dx * TILT_RANGE), math.degrees(dy * TILT_RANGE)) if self.tilt else None
                 if side:
                     cmd[0], cmd[1] = MAX_SPEED * stick(v), -MAX_SPEED * stick(u)
                 else:
@@ -121,6 +137,7 @@ class Sticks:
                 info[side] = (x, y, False, None)
         for side in set(self.grab) - seen:  # hand lost = released
             del self.grab[side]
+        self.dbg = {k: v for k, v in self.dbg.items() if k in self.grab}
         return cmd, info
 
 
@@ -170,7 +187,8 @@ class HandPilot:
 
     def detect(self, frame, ts_ms):
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        return self.landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts_ms).hand_landmarks
+        res = self.landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts_ms)
+        return res.hand_landmarks, res.hand_world_landmarks
 
     def _run(self):
         t0 = time.perf_counter()
@@ -181,15 +199,15 @@ class HandPilot:
                     time.sleep(0.01)
                     continue
                 frame, t = cv2.flip(frame, 1), time.perf_counter()  # mirror so it feels like a mirror
-                hands = self.detect(frame, int((t - t0) * 1000))
-                cmd, info = self.sticks.update(t, hands)
+                hands, worlds = self.detect(frame, int((t - t0) * 1000))
+                cmd, info = self.sticks.update(t, hands, worlds)
                 event = self.events.update(t, hands, self.flying)
-                self.reading = Reading(self.reading.seq + 1, t, cmd, bool(self.sticks.grab), event, draw(frame, cmd, info))
+                self.reading = Reading(self.reading.seq + 1, t, cmd, bool(self.sticks.grab), event, draw(frame, cmd, info, self.sticks.dbg))
         except Exception as e:  # surfaced by latest() instead of silently freezing the sticks
             self.error = e
 
 
-def draw(frame, cmd, info):
+def draw(frame, cmd, info, dbg=None):
     h, w = frame.shape[:2]
     for right, label in ((False, "ALT / YAW"), (True, "FWD / STRAFE")):
         cv2.rectangle(frame, (int(w * 0.5 * right), 0), (int(w * (0.5 + 0.5 * right)) - 1, h - 1), (90, 90, 90), 1)
@@ -201,6 +219,8 @@ def draw(frame, cmd, info):
                 a = (int(anchor[0] * w), int(anchor[1] * h))
                 cv2.drawMarker(frame, a, (200, 200, 200), cv2.MARKER_CROSS, 20, 1)
                 cv2.line(frame, a, p, (0, 255, 0), 2)
+            if dbg and dbg.get(right):  # --tilt: show the measured tilt so signs and range can be checked live
+                cv2.putText(frame, "roll %+.0f  pitch %+.0f deg" % dbg[right], (p[0] - 70, p[1] - 22), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
             cv2.circle(frame, p, 14, (0, 255, 0) if grabbed else (0, 200, 255), -1 if grabbed else 2)
     cv2.putText(frame, "fwd %.1f  left %.1f  up %.1f  yaw %.1f" % tuple(cmd), (10, h - 12),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 1)

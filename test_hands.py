@@ -33,10 +33,18 @@ def hand(x, y, fingers=(1, 1, 1, 1), thumb="out", gap=None, rot=0.0):
     return lm
 
 
-def run(sticks, hand_fn, frames=40, t0=0.0):
+def world(pitch_rad):
+    """Synthetic MediaPipe world landmarks (metres): wrist at the origin, middle knuckle 9 cm up, tipped toward
+    the camera (smaller z) by pitch_rad."""
+    w = [P(x=0.0, y=0.0, z=0.0) for _ in range(21)]
+    w[9] = P(x=0.0, y=-0.09 * np.cos(pitch_rad), z=-0.09 * np.sin(pitch_rad))
+    return w
+
+
+def run(sticks, hand_fn, frames=40, t0=0.0, world_fn=None):
     """Feed the same hand pose for `frames` frames at 30 Hz; return last cmd."""
     for k in range(frames):
-        cmd, info = sticks.update(t0 + k / 30, hand_fn())
+        cmd, info = sticks.update(t0 + k / 30, hand_fn(), [world_fn()] if world_fn else None)
     return cmd
 
 
@@ -83,12 +91,16 @@ st = Sticks(tilt=True)
 run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3)
 cmd = run(st, lambda: [hand(.75 + 1.5 * S, .5, gap=0.1)], t0=1)
 assert not cmd.any(), f"tilt mode must ignore sideways sliding: {cmd}"
+st = Sticks(tilt=True)
+run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, world_fn=lambda: world(0))
+cmd = run(st, lambda: [hand(.9, .2, gap=0.1)], t0=1, world_fn=lambda: world(0))
+assert not cmd.any(), f"tilt mode with world landmarks must ignore position entirely: {cmd}"
 cmd = run(st, lambda: [hand(.75, .5, gap=0.1, rot=0.6)], t0=3)
 assert cmd[1] < -1.8 and abs(cmd[0]) < 1e-6, f"right hand rolled clockwise = strafe right (vy<0): {cmd}"
 cmd = run(st, lambda: [hand(.75, .5, gap=0.1, rot=-0.6)], t0=5)
 assert cmd[1] > 1.8, f"anticlockwise = strafe left: {cmd}"
 cmd = run(st, lambda: [hand(.75, .5 - 1.5 * S, gap=0.1)], t0=7)
-assert cmd[0] > 1.8 and abs(cmd[1]) < 1e-6, f"vertical axis still works in tilt mode: {cmd}"
+assert cmd[0] > 1.8 and abs(cmd[1]) < 1e-6, f"without world landmarks up/down falls back to position: {cmd}"
 st = Sticks(tilt=True)
 run(st, lambda: [hand(.2, .5, gap=0.1)], frames=3)
 cmd = run(st, lambda: [hand(.2, .5, gap=0.1, rot=0.6)], t0=1)
@@ -97,6 +109,40 @@ st = Sticks(tilt=True)  # angle wraps at +-pi: 3.0 -> -3.0 rad is a small clockw
 run(st, lambda: [hand(.75, .5, gap=0.1, rot=3.0)], frames=3)
 cmd = run(st, lambda: [hand(.75, .5, gap=0.1, rot=3.0 + 0.28)], t0=1)
 assert -1.2 < cmd[1] < -0.3, f"wrap-around: {cmd}"
+
+# ---- --tilt pitch: fingers tipped toward the camera = forward (right hand) / climb (left hand)
+st = Sticks(tilt=True)
+run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, world_fn=lambda: world(0.1))  # grab with the hand already tipped a bit
+cmd = run(st, lambda: [hand(.75, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.1 + 0.6))
+assert cmd[0] > 1.8 and abs(cmd[1]) < 1e-6, f"right hand tipped toward camera = forward: {cmd}"
+cmd = run(st, lambda: [hand(.75, .5, gap=0.1)], t0=3, world_fn=lambda: world(0.1 - 0.6))
+assert cmd[0] < -1.8, f"tipped away = backward: {cmd}"
+cmd = run(st, lambda: [hand(.75, .5, gap=0.1)], t0=5, world_fn=lambda: world(0.1 + 0.05))
+assert not cmd.any(), f"tiny tilt stays inside the deadzone: {cmd}"
+cmd = run(st, lambda: [hand(.75, .5, gap=0.1, rot=0.6)], t0=7, world_fn=lambda: world(0.1 + 0.6))
+assert cmd[0] > 1.8 and cmd[1] < -1.8, f"roll and pitch together: {cmd}"
+st = Sticks(tilt=True)
+run(st, lambda: [hand(.2, .5, gap=0.1)], frames=3, world_fn=lambda: world(0))
+cmd = run(st, lambda: [hand(.2, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.6))
+assert cmd[2] > 0.9 and not cmd[[0, 1, 3]].any(), f"left hand tipped toward camera = climb: {cmd}"
+st = Sticks(tilt=False)  # normal mode ignores world landmarks
+run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, world_fn=lambda: world(0))
+assert not run(st, lambda: [hand(.75, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.6)).any(), "pitch must not matter without --tilt"
+for _ in range(3):  # world landmark noise is smoothed: +-0.05 rad of jitter must not flicker past the deadzone often
+    st = Sticks(tilt=True)
+    rng = np.random.default_rng(1)
+    run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, world_fn=lambda: world(0))
+    out = [st.update(1 + k / 30, [hand(.75, .5, gap=0.1)], [world(rng.normal(0, 0.05))])[0][0] for k in range(60)]
+    assert np.abs(out[15:]).max() < 0.5, f"pitch noise leaks into the stick: {np.abs(out[15:]).max():.2f}"
+
+st = Sticks(tilt=True)  # live readout: filled while grabbed, cleared on release, drawable
+run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, world_fn=lambda: world(0))
+run(st, lambda: [hand(.75, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.3))
+assert st.dbg[True][1] > 5, f"pitch readout: {st.dbg}"
+frame = hands.draw(np.zeros((480, 640, 3), np.uint8), np.zeros(4), {True: (.75, .5, True, (.75, .5))}, st.dbg)
+assert frame.any(), "overlay drawn"
+st.update(9.0, [hand(.75, .5)], [world(0)])
+assert not st.dbg, "readout cleared on release"
 
 # ---- takeoff / land: only the right gesture, held long enough, in the right state
 def fires(pose, flying, seconds=5.0, step=0.1):

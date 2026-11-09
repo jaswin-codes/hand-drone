@@ -1,7 +1,7 @@
 """Fly the simulated drone with your hands: python main.py  (q in the camera window quits, r resets)
 Pinch to grab a stick; open palm to take off, thumbs-down to land (see hands.py).
 Camera and hand tracking run on their own thread; physics and viewer run at a fixed rate.
---tilt: wrist roll instead of sliding left/right.
+--tilt: control by hand tilt (wrist roll + finger pitch) instead of hand position.
 --game: race through gates against the clock and your ghost (game.py).
 --ros: the sim flies on /cmd_vel from the ROS2 bridge (ros2_bridge.py in WSL) instead of straight from the hands."""
 import subprocess
