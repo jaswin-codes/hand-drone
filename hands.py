@@ -26,6 +26,7 @@ DEADZONE = 0.15
 GRAB_RANGE = 1.5  # hand travel, in palm sizes, for a full stick (palm-relative, so distance to camera doesn't matter)
 PINCH_ON, PINCH_OFF = 0.3, 0.5  # thumb-index gap / palm size; hysteresis stops flicker at the threshold
 TAKEOFF_HOLD, LAND_HOLD = 1.5, 0.8  # seconds a gesture must be held
+TILT_RANGE = 0.6  # wrist roll (rad, ~35 deg) for a full stick in --tilt mode
 STALE = 0.5  # seconds without a camera frame before the sticks are forced to centre
 FINGERS = ((8, 6), (12, 10), (16, 14), (20, 18))  # (tip, middle joint)
 
@@ -42,6 +43,11 @@ def _p(lm, i):
 
 def palm_size(lm):
     return max(np.linalg.norm(_p(lm, 9) - _p(lm, 0)), 1e-6)
+
+
+def roll(lm):
+    """On-screen rotation of the hand (rad, clockwise positive): angle of the knuckle line index -> pinky."""
+    return math.atan2(lm[17].y - lm[5].y, lm[17].x - lm[5].x)
 
 
 def pinch_ratio(lm):
@@ -83,10 +89,12 @@ class OneEuro:
 
 
 class Sticks:
-    """Pinch clutch + relative sticks. update() -> (cmd, info); info[side] = (x, y, grabbed, anchor)."""
+    """Pinch clutch + relative sticks. update() -> (cmd, info); info[side] = (x, y, grabbed, anchor).
+    tilt=True: the left/right axis comes from wrist roll instead of sliding the hand."""
 
-    def __init__(self):
-        self.grab = {}  # side (False=left, True=right) -> (anchor x, anchor y, palm size, filter u, filter v)
+    def __init__(self, tilt=False):
+        self.tilt = tilt
+        self.grab = {}  # side (False=left, True=right) -> (anchor x, anchor y, palm size, filter u, filter v, anchor roll)
 
     def update(self, t, hands):
         cmd, info, seen = np.zeros(4), {}, set()
@@ -99,9 +107,10 @@ class Sticks:
             r = pinch_ratio(lm)
             if r < PINCH_ON or (side in self.grab and r < PINCH_OFF):
                 if side not in self.grab:
-                    self.grab[side] = (x, y, palm_size(lm), OneEuro(), OneEuro())
-                ax, ay, s, fu, fv = self.grab[side]
-                u, v = fu((x - ax) / (GRAB_RANGE * s), t), fv((ay - y) / (GRAB_RANGE * s), t)
+                    self.grab[side] = (x, y, palm_size(lm), OneEuro(), OneEuro(), roll(lm))
+                ax, ay, s, fu, fv, r0 = self.grab[side]
+                dx = ((roll(lm) - r0 + math.pi) % (2 * math.pi) - math.pi) / TILT_RANGE if self.tilt else (x - ax) / (GRAB_RANGE * s)
+                u, v = fu(dx, t), fv((ay - y) / (GRAB_RANGE * s), t)
                 if side:
                     cmd[0], cmd[1] = MAX_SPEED * stick(v), -MAX_SPEED * stick(u)
                 else:
@@ -139,7 +148,7 @@ Reading = namedtuple("Reading", "seq stamp cmd engaged event frame")
 class HandPilot:
     """Runs camera + hand detection on its own thread so the simulation never waits for the webcam."""
 
-    def __init__(self, cap):
+    def __init__(self, cap, tilt=False):
         if not os.path.exists(MODEL):
             print("downloading hand model (7.5 MB)...")
             os.makedirs(os.path.dirname(MODEL), exist_ok=True)
@@ -147,7 +156,7 @@ class HandPilot:
         self.landmarker = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=MODEL),
             running_mode=vision.RunningMode.VIDEO, num_hands=2))
-        self.cap, self.sticks, self.events = cap, Sticks(), Events()
+        self.cap, self.sticks, self.events = cap, Sticks(tilt), Events()
         self.flying, self.error = False, None  # main thread sets flying; the worker records any crash in error
         self.reading = Reading(0, 0.0, np.zeros(4), False, None, None)
         threading.Thread(target=self._run, daemon=True).start()

@@ -11,9 +11,10 @@ from hands import Events, HandPilot, OneEuro, Sticks, gesture
 S = 0.15  # palm size in image fractions
 
 
-def hand(x, y, fingers=(1, 1, 1, 1), thumb="out", gap=None):
+def hand(x, y, fingers=(1, 1, 1, 1), thumb="out", gap=None, rot=0.0):
     """Synthetic 21 landmarks. (x, y) = palm centre (landmark 9); wrist is S below it.
-    fingers = extended flags for index..pinky; thumb in out | tucked | down; gap = pinch gap in palm sizes."""
+    fingers = extended flags for index..pinky; thumb in out | tucked | down; gap = pinch gap in palm sizes;
+    rot = clockwise on-screen roll of the hand in rad (rotates the index/pinky knuckle line)."""
     lm = [P(x=x, y=y) for _ in range(21)]
     lm[0] = P(x=x, y=y + S)
     for i, (tip, pip) in enumerate(hands.FINGERS):
@@ -27,6 +28,8 @@ def hand(x, y, fingers=(1, 1, 1, 1), thumb="out", gap=None):
         lm[i] = P(x=x + dx * S, y=y + dy * S)
     if gap is not None:  # thumb tip meets index tip
         lm[4] = P(x=lm[8].x + gap * S, y=lm[8].y)
+    c, s_ = np.cos(rot), np.sin(rot)
+    lm[5], lm[17] = (P(x=x + sgn * 0.4 * S * c, y=y + sgn * 0.4 * S * s_) for sgn in (-1, 1))
     return lm
 
 
@@ -74,6 +77,26 @@ run(st, lambda: [hand(.75, .5, gap=0.4)], frames=3, t0=2)
 assert st.grab, "gap between ON and OFF must not release a grab (hysteresis)"
 run(st, lambda: [hand(.75, .5, gap=0.8)], frames=3, t0=3)
 assert not st.grab
+
+# ---- --tilt: wrist roll drives the left/right axis, sliding sideways does not
+st = Sticks(tilt=True)
+run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3)
+cmd = run(st, lambda: [hand(.75 + 1.5 * S, .5, gap=0.1)], t0=1)
+assert not cmd.any(), f"tilt mode must ignore sideways sliding: {cmd}"
+cmd = run(st, lambda: [hand(.75, .5, gap=0.1, rot=0.6)], t0=3)
+assert cmd[1] < -1.8 and abs(cmd[0]) < 1e-6, f"right hand rolled clockwise = strafe right (vy<0): {cmd}"
+cmd = run(st, lambda: [hand(.75, .5, gap=0.1, rot=-0.6)], t0=5)
+assert cmd[1] > 1.8, f"anticlockwise = strafe left: {cmd}"
+cmd = run(st, lambda: [hand(.75, .5 - 1.5 * S, gap=0.1)], t0=7)
+assert cmd[0] > 1.8 and abs(cmd[1]) < 1e-6, f"vertical axis still works in tilt mode: {cmd}"
+st = Sticks(tilt=True)
+run(st, lambda: [hand(.2, .5, gap=0.1)], frames=3)
+cmd = run(st, lambda: [hand(.2, .5, gap=0.1, rot=0.6)], t0=1)
+assert cmd[3] < -1.2, f"left hand rolled clockwise = yaw right (negative): {cmd}"
+st = Sticks(tilt=True)  # angle wraps at +-pi: 3.0 -> -3.0 rad is a small clockwise turn, not a huge anticlockwise one
+run(st, lambda: [hand(.75, .5, gap=0.1, rot=3.0)], frames=3)
+cmd = run(st, lambda: [hand(.75, .5, gap=0.1, rot=3.0 + 0.28)], t0=1)
+assert -1.2 < cmd[1] < -0.3, f"wrap-around: {cmd}"
 
 # ---- takeoff / land: only the right gesture, held long enough, in the right state
 def fires(pose, flying, seconds=5.0, step=0.1):
