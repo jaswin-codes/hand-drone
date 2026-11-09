@@ -63,7 +63,8 @@ def wrap(a):
 
 
 class Drone:
-    def __init__(self, hover_height=1.0):
+    def __init__(self, hover_height=1.0, landed=False):
+        self.landed_at_start = landed
         self.model = mujoco.MjModel.from_xml_string(XML)
         self.data = mujoco.MjData(self.model)
         self.body = self.model.body("quad").id
@@ -74,8 +75,19 @@ class Drone:
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[2] = 0.05
         self.data.qpos[3] = 1  # identity quaternion
-        self.z_des, self.yaw_des = self.hover_height, 0.0  # auto-takeoff to hover_height
+        # unless landed, auto-takeoff to hover_height
+        self.z_des, self.yaw_des, self.landing = (0.0 if self.landed_at_start else self.hover_height), 0.0, False
         mujoco.mj_forward(self.model, self.data)
+
+    @property
+    def flying(self):
+        return self.z_des > 0
+
+    def takeoff(self):
+        self.z_des, self.landing = self.hover_height, False
+
+    def land(self):
+        self.landing = True
 
     @property
     def pos(self):
@@ -91,9 +103,12 @@ class Drone:
             mujoco.mj_step(self.model, self.data)
 
     def _control(self, cmd):
-        vx, vy, vz, wz = cmd
         dt = self.model.opt.timestep
         d = self.data
+        if self.landing:  # descend 0.5 m/s, sticks ignored
+            self.z_des = max(0.0, self.z_des - 0.5 * dt)
+            self.landing = self.z_des > 0
+        vx, vy, vz, wz = cmd if self.flying and not self.landing else (0, 0, 0, 0)
         roll, pitch, yaw = euler(d.qpos[3:7])
         v, omega = d.qvel[:3], d.qvel[3:6]  # world-frame velocity, body-frame rates
 
