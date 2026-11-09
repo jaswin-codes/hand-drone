@@ -24,18 +24,22 @@ Fist, peace sign and other shapes do nothing. If the camera stalls the sticks ce
 Not built: palm-tilt control (needs MediaPipe depth, which is noisy and can't be checked without a real hand).
 
 ## Test
-`python test_drone.py` (headless flight checks), `python test_hands.py` (clutch, gestures, filter, camera safety).
+`python test_drone.py` (headless flight checks), `python test_hands.py` (clutch, gestures, filter, camera safety), `python test_rosio.py` (wire format and link). ROS2 end to end, in WSL: `bash test_ros.sh`.
 
 ## Files
-`drone.py` MuJoCo model + velocity controller, `hands.py` webcam to commands (camera thread), `main.py` the loop.
+`drone.py` MuJoCo model + velocity controller, `hands.py` webcam to commands (camera thread), `main.py` the loop, `rosio.py` + `ros2_bridge.py` the ROS2 link.
 
-## ROS2 bridge (WSL)
-The webcam stays on Windows; the commands are streamed over UDP to a ROS2 Jazzy node in WSL that publishes `geometry_msgs/Twist` on `/cmd_vel`
-(`linear.x/y/z` = forward/left/up m/s, `angular.z` = yaw rad/s).
+## ROS2 (WSL)
+Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face of the sim, linked over UDP.
 ```
-# WSL:     source /opt/ros/jazzy/setup.bash && python3 ros2_bridge.py
-# Windows: .venv\Scripts\python main.py --ros
-# WSL:     ros2 topic echo /cmd_vel
+# WSL (from /mnt/c/Users/jaswi/Downloads/Projects/hand-drone):  source /opt/ros/jazzy/setup.bash && python3 ros2_bridge.py
+# Windows:                                                      .venv\Scripts\python main.py --ros
+# WSL, another terminal:                                        ros2 topic echo /odom      (also /tf, /cmd_vel)
 ```
-`--ros` finds WSL's IP itself (WSL2 does not forward UDP via localhost). The bridge publishes zeros if packets stop for 0.5 s.
-ROS2 on native Windows is unsupported, hence the split.
+- `/odom` (`nav_msgs/Odometry`, body-frame twist) and the `odom -> base_link` TF come from the sim.
+- The sim **flies on `/cmd_vel`**: your hands publish a `Twist` there while a stick is grabbed (one zero Twist on release),
+  and anything else can fly it when your hands are idle, e.g. `ros2 run teleop_twist_keyboard teleop_twist_keyboard`
+  or `ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 1.0}}"`. If `/cmd_vel` goes quiet for 0.5 s the drone hovers.
+- Takeoff/land gestures act locally, not through ROS.
+- `--ros` finds WSL's IP itself (WSL2 does not forward UDP via localhost). Windows always initiates, and the node replies to the
+  sender's address, so no firewall rule is needed. Run `bash test_ros.sh` in WSL to check the whole loop.
