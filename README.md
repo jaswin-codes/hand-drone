@@ -24,10 +24,16 @@ Fist, peace sign and other shapes do nothing. If the camera stalls the sticks ce
 Not built: palm-tilt control (needs MediaPipe depth, which is noisy and can't be checked without a real hand).
 
 ## Test
-`python test_drone.py` (headless flight checks), `python test_hands.py` (clutch, gestures, filter, camera safety), `python test_rosio.py` (wire format and link). ROS2 end to end, in WSL: `bash test_ros.sh`.
+`python test_drone.py` (headless flight checks), `python test_hands.py` (clutch, gestures, filter, camera safety), `python test_rosio.py` (wire format and link), `python test_game.py` (gate crossing, timer, best/ghost, and a pilot that flies the whole course). ROS2 end to end, in WSL: `bash test_ros.sh`.
 
 ## Files
-`drone.py` MuJoCo model + velocity controller, `hands.py` webcam to commands (camera thread), `main.py` the loop, `rosio.py` + `ros2_bridge.py` the ROS2 link.
+`drone.py` MuJoCo model + velocity controller, `hands.py` webcam to commands (camera thread), `main.py` the loop, `rosio.py` + `ros2_bridge.py` the ROS2 link, `game.py` race gates/timer/ghost.
+
+## Race mode
+`.venv\Scripts\python main.py --game` puts 5 gates in the sim. Fly through them in order: passing gate 1 starts the clock,
+the last gate stops it. The next gate is green, passed ones grey. Your best run is saved to `best_run.json` (git-ignored) and
+replays as a white ghost ball on later runs. `r` resets the drone and the race. The timer and gate count show in the camera window.
+Works together with `--ros`.
 
 ## ROS2 (WSL)
 Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face of the sim, linked over UDP.

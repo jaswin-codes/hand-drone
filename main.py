@@ -1,6 +1,7 @@
 """Fly the simulated drone with your hands: python main.py  (q in the camera window quits, r resets)
 Pinch to grab a stick; open palm to take off, thumbs-down to land (see hands.py).
 Camera and hand tracking run on their own thread; physics and viewer run at a fixed rate.
+--game: race through gates against the clock and your ghost (game.py).
 --ros: the sim flies on /cmd_vel from the ROS2 bridge (ros2_bridge.py in WSL) instead of straight from the hands."""
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import cv2
 import mujoco.viewer
 import numpy as np
 
+import game
 from drone import Drone
 from hands import HandPilot
 from rosio import RosLink
@@ -20,6 +22,7 @@ cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 assert cap.isOpened(), "cannot open webcam 0"
 pilot, drone = HandPilot(cap), Drone(landed=True)
 seen, blank = 0, np.zeros((480, 640, 3), np.uint8)
+race = game.Race(DT) if "--game" in sys.argv else None
 # WSL2 does not forward UDP from Windows localhost, so target WSL's own (per-boot) IP
 ros = RosLink(subprocess.check_output(["wsl", "hostname", "-I"], text=True).split()[0]) if "--ros" in sys.argv else None
 
@@ -34,8 +37,12 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
         seen = r.seq
         pilot.flying = drone.flying
         cmd = ros.exchange(r.cmd, r.engaged, drone.data) if ros else r.cmd
+        prev = drone.pos.copy()
         with viewer.lock():
             drone.advance(cmd, DT)
+            if race:
+                race.update(prev, drone.pos)
+                game.draw(viewer.user_scn, race)
         viewer.cam.azimuth = np.degrees(drone.yaw)  # chase camera follows heading
         viewer.sync()
         frame = blank if r.frame is None else r.frame.copy()
@@ -44,6 +51,8 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
         if ros:
             cv2.putText(frame, "ROS bridge: " + ("connected" if ros.alive else "WAITING (is ros2_bridge.py running?)"),
                         (10, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0) if ros.alive else (0, 0, 255), 2)
+        for i, line in enumerate(race.hud() if race else ()):
+            cv2.putText(frame, line, (10, 115 + 28 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
         cv2.imshow("hands", frame)
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
@@ -51,6 +60,8 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
         if key == ord("r"):
             with viewer.lock():
                 drone.reset()
+            if race:
+                race.reset()
         next_t += DT
         time.sleep(max(0.0, next_t - time.perf_counter()))
         next_t = max(next_t, time.perf_counter() - 0.1)  # don't spiral if a frame ran long
