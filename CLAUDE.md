@@ -4,7 +4,7 @@ Fly a simulated quadrotor (MuJoCo, Windows) with webcam hand gestures (OpenCV + 
 
 ## Layout
 - `drone.py` MuJoCo quadrotor + velocity controller. Commands are `(vx, vy, vz, yaw_rate)` in the heading frame.
-- `hands.py` landmarks -> commands: pinch clutch, relative sticks, one-euro filter, takeoff/land gestures, camera thread.
+- `hands.py` landmarks -> commands: pinch clutch, relative sticks, one-euro filter, takeoff/land gestures, `--tilt` (wrist roll + pitch), camera thread.
 - `main.py` fixed-rate sim loop; flags `--ros`, `--game`.
 - `rosio.py` UDP packet format shared with `ros2_bridge.py` (runs in WSL, publishes `/odom`, TF, `/cmd_vel`).
 - `game.py` race gates, timer, ghost.

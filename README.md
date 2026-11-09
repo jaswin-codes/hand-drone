@@ -21,8 +21,11 @@ Pinch thumb and index to **grab** a stick; its neutral is where you pinched, so 
 
 The drone starts landed. **Open palm held 1.5 s** = take off. **Thumbs-down held 0.8 s** (while flying) = land.
 Fist, peace sign and other shapes do nothing. If the camera stalls the sticks centre and the drone hovers.
-`--tilt`: twist your wrist (roll the hand clockwise/anticlockwise on screen) instead of sliding left/right: clockwise = strafe right / yaw right.
-Not built: forward/back pitch tilt (needs MediaPipe depth, which is noisy and can't be checked without a real hand).
+`--tilt`: control by tilting the hand instead of moving it. Wrist roll (turn the hand clockwise/anticlockwise on screen) = strafe right/left
+(right hand) or yaw right/left (left hand). Pitch (tip the fingers toward the camera) = forward (right hand) or climb (left hand);
+away = back / descend. The camera window shows the measured roll/pitch in degrees while you grab. Pitch comes from MediaPipe's
+estimated depth, so it is noisier than roll (smoothed by the filter) and its sign is untested on a real hand:
+if it feels reversed, set `PITCH_SIGN = -1` in `hands.py`.
 
 ## Test
 `python test_drone.py` (headless flight checks), `python test_hands.py` (clutch, gestures, filter, camera safety), `python test_rosio.py` (wire format and link), `python test_game.py` (gate crossing, timer, best/ghost, and a pilot that flies the whole course). ROS2 end to end, in WSL: `bash test_ros.sh`.
@@ -50,3 +53,15 @@ Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face
 - Takeoff/land gestures act locally, not through ROS.
 - `--ros` finds WSL's IP itself (WSL2 does not forward UDP via localhost). Windows always initiates, and the node replies to the
   sender's address, so no firewall rule is needed. Run `bash test_ros.sh` in WSL to check the whole loop.
+
+## Live test checklist (needs your webcam)
+1. `python main.py`: camera window shows two halves and "LANDED". Hold an open palm 1.5 s: drone takes off, status says FLYING.
+2. Pinch on the right half and push up: drone flies forward. Right: strafes right. Left half: up = climb, left = yaw anticlockwise.
+3. Release the pinch: drone hovers. Make a fist or peace sign: nothing happens. Thumbs-down 0.8 s: it lands.
+4. `python main.py --tilt`: grab, then roll/tip the hand without moving it. Check the on-screen degrees move the right way
+   (clockwise roll = positive degrees = strafe right; fingers toward camera = positive pitch = forward). Flip `PITCH_SIGN` if reversed.
+5. `python main.py --game`: fly through the green gate; clock starts. Finish all 5; run again to see the ghost. `r` resets.
+6. ROS2: start `ros2_bridge.py` in WSL, then `main.py --ros`; the camera window says "ROS bridge: connected". Then
+   `ros2 topic echo /odom` and fly; try `ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 1.0}}"` with hands idle.
+Knobs if it feels off (all in `hands.py`): `GRAB_RANGE` (hand travel per full stick), `TILT_RANGE` (degrees per full stick),
+`DEADZONE`, `MAX_SPEED`/`MAX_CLIMB`/`MAX_YAW`, `PINCH_ON`/`PINCH_OFF`, `TAKEOFF_HOLD`/`LAND_HOLD`.
