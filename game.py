@@ -40,8 +40,9 @@ class Race:
         try:
             with open(best_file) as f:
                 b = json.load(f)
-            if b["dt"] == dt and len(b["traj"]) > 1 and b["time"] > 0:
-                self.best = b
+            traj = np.asarray(b["traj"], dtype=float)  # raises on ragged or non-numeric data
+            if b["dt"] == dt and float(b["time"]) > 0 and traj.ndim == 2 and traj.shape[1] == 3 and len(traj) > 1 and np.isfinite(traj).all():
+                self.best = {"time": float(b["time"]), "dt": dt, "traj": traj.tolist()}
         except (OSError, ValueError, KeyError, TypeError):
             pass  # missing or corrupt best file = no ghost
         self.reset()
@@ -66,8 +67,11 @@ class Race:
             self.finished = True
             if self.best is None or self.t < self.best["time"]:
                 self.best, self.new_best = {"time": self.t, "dt": self.dt, "traj": self.traj}, True
-                with open(self.best_file, "w") as f:
-                    json.dump(self.best, f)
+                try:
+                    with open(self.best_file, "w") as f:
+                        json.dump(self.best, f)
+                except OSError as e:  # read-only folder etc.: keep racing, just don't persist
+                    print("could not save best run:", e)
             return "finish"
         return "gate"
 

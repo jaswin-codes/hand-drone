@@ -67,10 +67,19 @@ r2.reset()
 through(r2, 0)
 assert through(r2, 1) == "gate" and through(r2, 2) == "finish" and r2.new_best and r2.t < r.t, "faster run replaces best"
 
-for junk in ("not json", '{"time": 1}', '{"time": "x", "dt": 0.016, "traj": []}', "[]"):
+bad_traj = '{"time": 5, "dt": %s, "traj": %%s}' % DT
+for junk in ("not json", '{"time": 1}', '{"time": "x", "dt": 0.016, "traj": []}', "[]",
+             bad_traj % '"abcdef"', bad_traj % "[[0,0],[1,1]]", bad_traj % "[[0,0,0],[1,1]]", bad_traj % "[[0,0,0],[1,1,\"x\"]]",
+             bad_traj % "[[0,0,0],[1,1,1e999]]", bad_traj % "[[0,0,0]]", bad_traj % "5"):
     open(tmp, "w").write(junk)
     assert Race(DT, course, tmp).best is None, f"corrupt best file must be ignored: {junk!r}"
 assert Race(DT, course, tmp + ".missing").best is None
+open(tmp, "w").write(bad_traj % "[[0,0,0],[1,1,1]]")
+r3 = Race(DT, course, tmp)  # a well-formed file loads
+assert r3.best is not None and r3.best["traj"] == [[0, 0, 0], [1, 1, 1]]
+unwritable = Race(DT, course, os.path.dirname(tmp))  # a directory can't be opened for writing
+through(unwritable, 0), through(unwritable, 1)
+assert through(unwritable, 2) == "finish" and unwritable.new_best, "finish must survive a save failure"
 open(tmp, "w").write(json.dumps({"time": 5, "dt": 0.5, "traj": [[0, 0, 0]] * 5}))
 assert Race(DT, course, tmp).best is None, "best recorded at another tick rate is not replayable"
 
