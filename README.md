@@ -28,7 +28,7 @@ estimated depth, so it is noisier than roll (smoothed by the filter) and its sig
 if it feels reversed, set `PITCH_SIGN = -1` in `hands.py`.
 
 ## Test
-`python test_drone.py` (headless flight checks), `python test_hands.py` (clutch, gestures, filter, camera safety), `python test_rosio.py` (wire format and link), `python test_game.py` (gate crossing, timer, best/ghost, and a pilot that flies the whole course). ROS2 end to end, in WSL: `bash test_ros.sh`.
+From the project folder in PowerShell: `.venv\Scripts\python test_drone.py` (headless flight checks), `.venv\Scripts\python test_hands.py` (clutch, gestures, filter, camera safety), `.venv\Scripts\python test_rosio.py` (wire format and link), `.venv\Scripts\python test_game.py` (gate crossing, timer, best/ghost, and a pilot that flies the whole course). ROS2 end to end, in WSL: `bash test_ros.sh`.
 
 ## Files
 `drone.py` MuJoCo model + velocity controller, `hands.py` webcam to commands (camera thread), `main.py` the loop, `rosio.py` + `ros2_bridge.py` the ROS2 link, `game.py` race gates/timer/ghost.
@@ -55,13 +55,13 @@ Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face
   sender's address, so no firewall rule is needed. Run `bash test_ros.sh` in WSL to check the whole loop.
 
 ## Live test checklist (needs your webcam)
-1. `python main.py`: camera window shows two halves and "LANDED". Hold an open palm 1.5 s: drone takes off, status says FLYING.
+1. `.venv\Scripts\python main.py`: camera window shows two halves and "LANDED". Hold an open palm 1.5 s: drone takes off, status says FLYING.
 2. Pinch on the right half and push up: drone flies forward. Right: strafes right. Left half: up = climb, left = yaw anticlockwise.
 3. Release the pinch: drone hovers. Make a fist or peace sign: nothing happens. Thumbs-down 0.8 s: it lands.
-4. `python main.py --tilt`: grab, then roll/tip the hand without moving it. Check the on-screen degrees move the right way
+4. `.venv\Scripts\python main.py --tilt`: grab, then roll/tip the hand without moving it. Check the on-screen degrees move the right way
    (clockwise roll = positive degrees = strafe right; fingers toward camera = positive pitch = forward). Flip `PITCH_SIGN` if reversed.
-5. `python main.py --game`: fly through the green gate; clock starts. Finish all 5; run again to see the ghost. `r` resets.
-6. ROS2: start `ros2_bridge.py` in WSL, then `main.py --ros`; the camera window says "ROS bridge: connected". Then
+5. `.venv\Scripts\python main.py --game`: fly through the green gate; clock starts. Finish all 5; run again to see the ghost. `r` resets.
+6. ROS2: start `ros2_bridge.py` in WSL, then `.venv\Scripts\python main.py --ros`; the camera window says "ROS bridge: connected". Then
    `ros2 topic echo /odom` and fly; try `ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 1.0}}"` with hands idle.
-Knobs if it feels off (all in `hands.py`): `GRAB_RANGE` (hand travel per full stick), `TILT_RANGE` (degrees per full stick),
+Knobs if it feels off (all in `hands.py`): `GRAB_RANGE` (hand travel per full stick), `TILT_RANGE` (radians per full stick; 0.6 is about 35 degrees),
 `DEADZONE`, `MAX_SPEED`/`MAX_CLIMB`/`MAX_YAW`, `PINCH_ON`/`PINCH_OFF`, `TAKEOFF_HOLD`/`LAND_HOLD`.

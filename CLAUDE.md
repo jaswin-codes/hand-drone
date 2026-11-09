@@ -5,7 +5,7 @@ Fly a simulated quadrotor (MuJoCo, Windows) with webcam hand gestures (OpenCV + 
 ## Layout
 - `drone.py` MuJoCo quadrotor + velocity controller. Commands are `(vx, vy, vz, yaw_rate)` in the heading frame.
 - `hands.py` landmarks -> commands: pinch clutch, relative sticks, one-euro filter, takeoff/land gestures, `--tilt` (wrist roll + pitch), camera thread.
-- `main.py` fixed-rate sim loop; flags `--ros`, `--game`.
+- `main.py` fixed-rate sim loop; flags `--ros`, `--game`, `--tilt`.
 - `rosio.py` UDP packet format shared with `ros2_bridge.py` (runs in WSL, publishes `/odom`, TF, `/cmd_vel`).
 - `game.py` race gates, timer, ghost.
 - Tests: `test_*.py` are plain asserts; `test_ros.sh` is the WSL end-to-end ROS2 check.
@@ -13,7 +13,7 @@ Fly a simulated quadrotor (MuJoCo, Windows) with webcam hand gestures (OpenCV + 
 ## Run / test (Windows PowerShell, project venv)
 - `.venv\Scripts\python test_drone.py`, `test_hands.py`, `test_rosio.py`, `test_game.py`
 - ROS2 end to end, from WSL: `bash test_ros.sh`
-- App: `.venv\Scripts\python main.py [--ros] [--game]`
+- App: `.venv\Scripts\python main.py [--ros] [--game] [--tilt]`
 
 ## Rules
 - Smallest change that fully works; no speculative options. Shortcuts with a known limit get a `shortcut:` comment.
