@@ -1,0 +1,24 @@
+# hand-drone
+
+Fly a simulated quadrotor (MuJoCo, Windows) with webcam hand gestures (OpenCV + MediaPipe). Optional ROS2 face in WSL (Jazzy).
+
+## Layout
+- `drone.py` MuJoCo quadrotor + velocity controller. Commands are `(vx, vy, vz, yaw_rate)` in the heading frame.
+- `hands.py` landmarks -> commands: pinch clutch, relative sticks, one-euro filter, takeoff/land gestures, camera thread.
+- `main.py` fixed-rate sim loop; flags `--ros`, `--game`.
+- `rosio.py` UDP packet format shared with `ros2_bridge.py` (runs in WSL, publishes `/odom`, TF, `/cmd_vel`).
+- `game.py` race gates, timer, ghost.
+- Tests: `test_*.py` are plain asserts; `test_ros.sh` is the WSL end-to-end ROS2 check.
+
+## Run / test (Windows PowerShell, project venv)
+- `.venv\Scripts\python test_drone.py`, `test_hands.py`, `test_rosio.py`, `test_game.py`
+- ROS2 end to end, from WSL: `bash test_ros.sh`
+- App: `.venv\Scripts\python main.py [--ros] [--game]`
+
+## Rules
+- Smallest change that fully works; no speculative options. Shortcuts with a known limit get a `shortcut:` comment.
+- New logic gets an assert-based test. Gesture misfires are the main risk: test the negative cases too.
+- Commit locally per task with Conventional Commits (`feat(hands): ...`), only when all tests pass. Never push unless asked.
+- Never commit `.venv/`, `models/`, `best_run.json`, `__pycache__/`, secrets.
+- README commands must have been run. Behaviour that needs a real hand or a real webcam and was not tested must be said so, not claimed.
+- Keep `imshow` and the MuJoCo viewer on the main thread.
