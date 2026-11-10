@@ -20,6 +20,10 @@ Camera window: `q` quits, `r` resets the drone.
 | Left half of image | climb / descend | yaw |
 | Right half of image | forward / back | strafe |
 
+**Tricks (click the camera window first, then press a key; the drone must be flying, 0.8 m+ up):**
+`t` = spin 360 anticlockwise, `y` = spin 360 clockwise, `f` = front flip, `b` = back flip, `a` = roll flip left, `d` = roll flip right.
+A flip first brakes to a level hover, then climbs, flips and recovers (about 1 m of height used). Keys, not gestures: a gesture would misfire.
+
 The drone starts landed. **Open palm held 1.5 s** = take off (sticks do nothing while landed). **Thumbs-down held 0.8 s** (while flying) = land.
 Fist, peace sign and other shapes do nothing. If the camera stalls the sticks centre and the drone hovers.
 `--tilt`: control by tilting the hand instead of moving it. Wrist roll (turn the hand clockwise/anticlockwise on screen) = strafe right/left
@@ -64,5 +68,5 @@ Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face
 5. `.venv\Scripts\python main.py --game`: fly through the green gate; clock starts. Finish all 5; run again to see the ghost. `r` resets.
 6. ROS2: start `ros2_bridge.py` in WSL, then `.venv\Scripts\python main.py --ros`; the camera window says "ROS bridge: connected". Then
    `ros2 topic echo /odom` and fly; try `ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 1.0}}"` with hands idle.
-Knobs if it feels off (all in `hands.py`): `GRAB_RANGE` (palm sizes of hand travel per full stick) and `MAX_RANGE` (cap on that travel, as a fraction of the image; lower = more sensitive), `TILT_RANGE` (radians per full stick; 0.6 is about 35 degrees),
+Knobs if it feels off (all in `hands.py`; `RELEASE_DELAY` = how long a grab survives a fist or dropout, `MAX_YAW` = turn speed): `GRAB_RANGE` (palm sizes of hand travel per full stick) and `MAX_RANGE` (cap on that travel, as a fraction of the image; lower = more sensitive), `TILT_RANGE` (radians per full stick; 0.6 is about 35 degrees),
 `DEADZONE`, `MAX_SPEED`/`MAX_CLIMB`/`MAX_YAW`, `PINCH_ON`/`PINCH_OFF` (--pinch only), `TAKEOFF_HOLD`/`LAND_HOLD`.
