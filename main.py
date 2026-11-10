@@ -1,4 +1,5 @@
 """Fly the simulated drone with your hands: python main.py  (q in the camera window quits, r resets)
+Keys (camera window): t/y spin 360, f/b flip, a/d roll flip.
 Open hand to grab a stick (--pinch: pinch instead), fist to let go; hold an open palm to take off, thumbs-down to land (see hands.py).
 Camera and hand tracking run on their own thread; physics and viewer run at a fixed rate.
 --pinch: grab with a thumb-index pinch instead of an open hand.
@@ -19,6 +20,7 @@ from hands import HandPilot
 from rosio import RosLink
 
 DT = 4 * 0.004  # four physics steps per frame, ~62 Hz
+FLIPS = {ord("f"): (1, 1), ord("b"): (1, -1), ord("a"): (0, -1), ord("d"): (0, 1)}  # key -> (axis, sign): front, back, roll left, roll right
 
 cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 assert cap.isOpened(), "cannot open webcam 0"
@@ -55,10 +57,18 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
                         (10, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0) if ros.alive else (0, 0, 255), 2)
         for i, line in enumerate(race.hud() if race else ()):
             cv2.putText(frame, line, (10, 115 + 28 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+        cv2.putText(frame, "keys: t/y spin 360  f/b flip  a/d roll flip  r reset  q quit", (10, frame.shape[0] - 38),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (200, 200, 200), 1)
         cv2.imshow("hands", frame)
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
             break
+        if key in FLIPS:
+            with viewer.lock():
+                drone.flip(*FLIPS[key])
+        if key in (ord("t"), ord("y")):  # t = spin anticlockwise, y = clockwise
+            with viewer.lock():
+                drone.spin(1 if key == ord("t") else -1)
         if key == ord("r"):
             with viewer.lock():
                 drone.reset()
