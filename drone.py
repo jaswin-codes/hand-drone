@@ -14,6 +14,10 @@ XY = np.array([[L, L], [-L, L], [-L, -L], [L, -L]])
 G = 9.81
 MASS = 0.5
 F_MAX = 4.0  # per-motor thrust limit (N); hover needs ~1.2
+SPIN_RATE = 3.0  # rad/s during a 360 spin
+FLIP_MIN_Z = 0.8  # flips need this much height to recover
+PUNCH_T, PUNCH_FRAC = 0.2, 0.8  # flip: climb burst (s, fraction of max total thrust) before rotating
+FLIP_RATE, FLIP_THRUST, FLIP_EXIT = 18.0, 0.7, 0.7  # rad/s, collective (x weight) while rotating, rad short of 2*pi to hand back
 
 XML = f"""
 <mujoco model="quad">
@@ -77,6 +81,7 @@ class Drone:
         self.data.qpos[3] = 1  # identity quaternion
         # unless landed, auto-takeoff to hover_height
         self.z_des, self.yaw_des, self.landing = (0.0 if self.landed_at_start else self.hover_height), 0.0, False
+        self.spin_left, self.spin_dir, self.maneuver = 0.0, 1, None  # maneuver = [phase, axis, sign, progress, seconds in maneuver]
         mujoco.mj_forward(self.model, self.data)
 
     @property
@@ -88,6 +93,21 @@ class Drone:
 
     def land(self):
         self.landing = True
+
+    @property
+    def busy(self):
+        return self.spin_left > 0 or self.maneuver is not None
+
+    def spin(self, direction=1):
+        """One full yaw turn (+1 anticlockwise, -1 clockwise); ignored unless flying and idle."""
+        if self.flying and not self.landing and not self.busy:
+            self.spin_left, self.spin_dir = 2 * math.pi, direction
+
+    def flip(self, axis, sign):
+        """Aerobatic flip about the body x (axis 0: +1 rolls right) or y axis (axis 1: +1 = front flip).
+        Ignored unless flying, idle and high enough to recover."""
+        if self.flying and not self.landing and not self.busy and self.pos[2] > FLIP_MIN_Z:
+            self.maneuver = ["brake", axis, sign, 0.0, 0.0]
 
     @property
     def pos(self):
@@ -109,8 +129,22 @@ class Drone:
             self.z_des = max(0.0, self.z_des - 0.5 * dt)
             self.landing = self.z_des > 0
         vx, vy, vz, wz = cmd if self.flying and not self.landing else (0, 0, 0, 0)
+        if self.spin_left > 0 and self.flying and not self.landing:
+            wz, self.spin_left = self.spin_dir * SPIN_RATE, self.spin_left - SPIN_RATE * dt
         roll, pitch, yaw = euler(d.qpos[3:7])
         v, omega = d.qvel[:3], d.qvel[3:6]  # world-frame velocity, body-frame rates
+        if self.maneuver:
+            m = self.maneuver
+            m[4] += dt
+            if m[0] == "brake":  # settle to a level hover first: flipping out of fast flight could hit the floor
+                vx = vy = vz = wz = 0
+                if m[4] > 2.0 or (math.hypot(v[0], v[1]) < 0.4 and abs(roll) < 0.12 and abs(pitch) < 0.12):
+                    m[0], m[3] = "punch", 0.0
+            elif m[4] > 4.0:  # never stay in open loop forever: hand back to the normal controller
+                self.maneuver = None
+            else:
+                d.ctrl[:] = np.clip(_A_INV @ self._flip_wrench(roll, pitch, yaw, omega, dt), 0, F_MAX)
+                return
 
         # altitude hold: stick moves the target height
         self.z_des = max(0.0, self.z_des + vz * dt)
@@ -132,3 +166,20 @@ class Drone:
             0.15 * wrap(self.yaw_des - yaw) - 0.06 * omega[2],
         ])
         d.ctrl[:] = np.clip(_A_INV @ wrench, 0, F_MAX)
+
+    def _flip_wrench(self, roll, pitch, yaw, omega, dt):
+        """Open-loop flip: a climb burst, then spin at FLIP_RATE about one axis, then hand back to the normal controller."""
+        phase, axis, sign = self.maneuver[:3]
+        hold = [0.7 * (0 - roll) - 0.063 * omega[0], 0.7 * (0 - pitch) - 0.063 * omega[1]]  # level-attitude PD
+        yaw_t = 0.15 * wrap(self.yaw_des - yaw) - 0.06 * omega[2]
+        if phase == "punch":
+            self.maneuver[3] += dt
+            if self.maneuver[3] >= PUNCH_T:
+                self.maneuver[0], self.maneuver[3] = "rotate", 0.0
+            return np.array([PUNCH_FRAC * 4 * F_MAX, *hold, yaw_t])
+        self.maneuver[3] += sign * omega[axis] * dt  # angle turned so far, from the body rate
+        if self.maneuver[3] >= 2 * math.pi - FLIP_EXIT:
+            self.maneuver = None
+        torque = [-0.063 * omega[0], -0.063 * omega[1]]
+        torque[axis] = 0.02 * (sign * FLIP_RATE - omega[axis])
+        return np.array([FLIP_THRUST * MASS * G, *torque, yaw_t])
