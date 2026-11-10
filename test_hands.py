@@ -75,7 +75,8 @@ cmd = run(st, lambda: [hand(.2, .6 - 1.5 * S, gap=0.1)], t0=1)
 assert cmd[2] > 0.9 and not cmd[[0, 1, 3]].any(), f"left pinch up = climb: {cmd}"
 cmd = run(st, lambda: [hand(.2 - 1.5 * S, .6, gap=0.1)], t0=3)
 assert cmd[3] > 1.2 and not cmd[:3].any(), f"left pinch to screen-left = yaw CCW: {cmd}"
-assert not st.update(9.0, [])[0].any() and not st.grab, "lost hand = centred"
+st.update(9.0, [])
+assert not st.update(9.5, [])[0].any() and not st.grab, "lost hand = centred (after the grace period)"
 
 st = Sticks(clutch="pinch")
 run(st, lambda: [hand(.75, .5, gap=0.4)], frames=3)
@@ -83,7 +84,7 @@ assert not st.grab, "gap between ON and OFF must not start a grab"
 run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3, t0=1)
 run(st, lambda: [hand(.75, .5, gap=0.4)], frames=3, t0=2)
 assert st.grab, "gap between ON and OFF must not release a grab (hysteresis)"
-run(st, lambda: [hand(.75, .5, gap=0.8)], frames=3, t0=3)
+run(st, lambda: [hand(.75, .5, gap=0.8)], frames=12, t0=3)
 assert not st.grab
 
 # ---- default clutch = open hand: grab by showing it, let go with a fist
@@ -126,6 +127,41 @@ for size, travel in ((0.08, 0.08), (0.15, 0.15), (0.35, 0.2)):  # (palm size, tr
     run(st, lambda: [hand(.75, .6, sz=size)], frames=3)
     cmd = run(st, lambda: [hand(.75, .6 - travel / 2, sz=size)], t0=1)
     assert 0.5 < cmd[0] < 1.4, f"palm {size}: half travel should be about half stick, got {cmd[0]:.2f}"
+
+# ---- grabs survive short dropouts (foreshortened fingers, a missed frame) and a hand crossing the centre line
+def feed(st, poses, t0, step=1 / 30):
+    for k, p in enumerate(poses):
+        cmd, _ = st.update(t0 + k * step, p)
+    return cmd
+
+
+up = [hand(.75, .6 - .2)]
+st = Sticks()
+feed(st, [[hand(.75, .6)]] * 3, 0)
+assert feed(st, [up] * 20, 0.2)[0] > 1.9, "driving forward"
+assert feed(st, [[hand(.75, .4, **FIST)]] * 3, 1.0)[0] > 1.9, "a 0.1 s fist/flicker must not stop the drone"
+assert feed(st, [up] * 5, 1.2)[0] > 1.9 and st.grab, "...and the neutral must not reset when the hand reopens"
+assert feed(st, [[hand(.75, .4, **FIST)]] * 12, 1.5)[0] == 0 and not st.grab, "a real fist (0.4 s) lets go"
+st = Sticks()
+feed(st, [[hand(.75, .6)]] * 3, 0)
+feed(st, [up] * 20, 0.2)
+assert feed(st, [[]] * 3, 1.0)[0] > 1.9, "a 0.1 s tracking dropout keeps going"
+assert feed(st, [[]] * 12, 1.2)[0] == 0 and not st.grab, "a hand gone for 0.4 s lets go"
+st = Sticks()  # fingers flickering 4-1-4-1 every 0.1 s never resets the neutral
+for k in range(8):
+    feed(st, [[hand(.75, .6 - (0.1 if k > 1 else 0), **(FIST if k % 2 else {}))]] * 3, k * 0.1)
+assert st.grab[True][1] == .6, "anchor stayed where the first grab happened"
+st = Sticks()  # right hand drifts left over the centre line: still the right stick (strafe), not a new left stick
+feed(st, [[hand(.55, .5)]] * 3, 0)
+cmd = feed(st, [[hand(.35, .5)]] * 20, 0.2)
+assert cmd[1] > 1.9 and not cmd[[0, 2, 3]].any() and list(st.grab) == [True], f"stick switched sides: {cmd} {list(st.grab)}"
+st = Sticks()  # two hands keep their own sticks whatever order MediaPipe lists them in
+feed(st, [[hand(.2, .6), hand(.8, .6)]] * 3, 0)
+c1 = feed(st, [[hand(.8, .4), hand(.2, .4)]] * 20, 0.2)
+assert c1[0] > 1.9 and c1[2] > 0.9, f"order swapped the sticks: {c1}"
+st = Sticks()
+feed(st, [[hand(.75, .6)]], 0)
+assert st.fingers == {True: 4}, st.fingers
 
 # ---- --tilt: wrist roll drives the left/right axis, sliding sideways does not
 st = Sticks(tilt=True, clutch="pinch")
@@ -183,6 +219,7 @@ assert st.dbg[True][1] > 5, f"pitch readout: {st.dbg}"
 frame = hands.draw(np.zeros((480, 640, 3), np.uint8), np.zeros(4), {True: (.75, .5, True, (.75, .5))}, st.dbg)
 assert frame.any(), "overlay drawn"
 st.update(9.0, [hand(.75, .5)], [world(0)])
+st.update(9.4, [hand(.75, .5)], [world(0)])
 assert not st.dbg, "readout cleared on release"
 
 st = Sticks(tilt=True, clutch="pinch")  # world data arriving mid-grab must not make the stick jump
