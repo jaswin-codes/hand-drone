@@ -3,8 +3,8 @@
 Fly a simulated quadrotor (MuJoCo, Windows) with webcam hand gestures (OpenCV + MediaPipe). Optional ROS2 face in WSL (Jazzy).
 
 ## Layout
-- `drone.py` MuJoCo quadrotor + velocity controller, plus `spin()` and open-loop `flip()` (keys t/y/f/b/a/d in main.py). Commands are `(vx, vy, vz, yaw_rate)` in the heading frame.
-- `hands.py` landmarks -> commands: open-hand (or `--pinch`) clutch, relative sticks, one-euro filter, takeoff/land gestures, `--tilt` (wrist roll + pitch), camera thread.
+- `drone.py` MuJoCo quadrotor + velocity controller, plus `spin()` and open-loop `flip()` (triggered by free-hand gestures, or keys t/y/f/b/a/d in main.py). Commands are `(vx, vy, vz, yaw_rate)` in the heading frame.
+- `hands.py` landmarks -> commands: open-hand (or `--pinch`) clutch, relative sticks, one-euro filter, takeoff/land and trick gestures, `--tilt` (wrist roll + pitch), camera thread.
 - `main.py` fixed-rate sim loop; flags `--ros`, `--game`, `--tilt`, `--pinch`.
 - `rosio.py` UDP packet format shared with `ros2_bridge.py` (runs in WSL, publishes `/odom`, TF, `/cmd_vel`).
 - `game.py` race gates, timer, ghost.
