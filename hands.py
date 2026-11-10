@@ -26,7 +26,7 @@ DEADZONE = 0.15
 GRAB_RANGE = 1.0  # hand travel, in palm sizes, for a full stick (palm-relative, so a far-away small hand still works)
 MAX_RANGE = 0.2  # ...but never more than this fraction of the image: a hand close to the camera has a huge palm and would run out of frame
 PINCH_ON, PINCH_OFF = 0.3, 0.5  # thumb-index gap / palm size; hysteresis stops flicker at the threshold
-TAKEOFF_HOLD, LAND_HOLD = 1.5, 0.8  # seconds a gesture must be held
+TAKEOFF_HOLD, LAND_HOLD, TRICK_HOLD = 1.5, 0.8, 0.5  # seconds a gesture must be held
 TILT_RANGE = 0.6  # wrist roll / pitch (rad, ~35 deg) for a full stick in --tilt mode
 PITCH_SIGN = 1  # flip to -1 if tipping the fingers toward the camera moves the stick the wrong way
 RELEASE_DELAY = 0.25  # s a grab survives a fist, a lost hand or a flickering finger count before letting go
@@ -67,20 +67,29 @@ def pinch_ratio(lm):
     return np.linalg.norm(_p(lm, 4) - _p(lm, 8)) / palm_size(lm)
 
 
-def extended(lm):
-    """Number of fingers (0-4, thumb ignored) whose tip is farther from the wrist than its middle joint."""
+def fingers_out(lm):
+    """(index, middle, ring, pinky) flags: tip farther from the wrist than its middle joint."""
     wrist = _p(lm, 0)
-    return sum(np.linalg.norm(_p(lm, t) - wrist) > np.linalg.norm(_p(lm, p) - wrist) for t, p in FINGERS)
+    return tuple(bool(np.linalg.norm(_p(lm, t) - wrist) > np.linalg.norm(_p(lm, p) - wrist)) for t, p in FINGERS)
+
+
+def extended(lm):
+    """Number of fingers (0-4, thumb ignored) that are out."""
+    return sum(fingers_out(lm))
 
 
 def gesture(lm):
-    """'pinch' | 'thumbs_down' | 'palm' | 'fist' | 'other' for one hand's 21 landmarks."""
+    """'pinch' | 'thumbs_up' | 'thumbs_down' | 'point' | 'palm' | 'fist' | 'other' for one hand's 21 landmarks."""
     wrist, ext = _p(lm, 0), extended(lm)
     s = palm_size(lm)
     if pinch_ratio(lm) < PINCH_ON:
         return "pinch"
+    if fingers_out(lm) == (True, False, False, False):
+        return "point"
     if ext <= 1:  # fingers curled
-        return "thumbs_down" if lm[4].y - lm[2].y > 0.6 * s and lm[4].y > lm[0].y else "fist"
+        if lm[4].y - lm[2].y > 0.6 * s and lm[4].y > lm[0].y:
+            return "thumbs_down"
+        return "thumbs_up" if lm[2].y - lm[4].y > 0.6 * s and lm[4].y < lm[0].y else "fist"
     thumb_out = np.linalg.norm(_p(lm, 4) - wrist) > np.linalg.norm(_p(lm, 3) - wrist)
     return "palm" if ext == 4 and thumb_out else "other"
 
@@ -120,6 +129,7 @@ class Sticks:
         self.grab = {}  # side (False=left, True=right) -> (anchor x, anchor y, palm size, filter u, filter v, anchor roll, anchor pitch)
         self.off = {}  # side -> time its grab condition first failed (grace period before letting go)
         self.last = {}  # side -> that stick's last command, held through the grace period
+        self.sides = {}  # hand index -> side, from the latest update
 
     def _assign(self, hands):
         """hand index -> side. A hand that holds a stick keeps it even if it drifts over the centre line."""
@@ -145,7 +155,8 @@ class Sticks:
 
     def update(self, t, hands, worlds=None):
         cmd, info, active = np.zeros(4), {}, set()
-        for i, side in self._assign(hands).items():
+        self.sides = self._assign(hands)
+        for i, side in self.sides.items():
             lm, w = hands[i], (worlds[i] if worlds else None)
             x, y = lm[9].x, lm[9].y  # middle-finger knuckle ~ palm centre
             active.add(side)
@@ -191,20 +202,44 @@ class Sticks:
         return cmd, info
 
 
+def trick(lm):
+    """Trick named by a free hand's shape, or None: thumbs-up = spin (left-half hand anticlockwise, right-half
+    clockwise); pointing = flip toward where the finger points (up front, down back, left/right roll)."""
+    g = gesture(lm)
+    if g == "thumbs_up":
+        return "spin_left" if lm[9].x < 0.5 else "spin_right"
+    if g == "point":
+        dx, dy = lm[8].x - lm[0].x, lm[8].y - lm[0].y
+        if abs(dy) >= 1.5 * abs(dx):  # diagonals are ambiguous: no trick
+            return "flip_front" if dy < 0 else "flip_back"
+        if abs(dx) >= 1.5 * abs(dy):
+            return "roll_left" if dx < 0 else "roll_right"
+    return None
+
+
+TRICKS = ("spin_left", "spin_right", "flip_front", "flip_back", "roll_left", "roll_right")
+
+
 class Events:
-    """'takeoff' (open palm) / 'land' (thumbs-down) once the gesture has been held long enough."""
+    """'takeoff' (open palm) / 'land' (thumbs-down) / a trick, once the gesture has been held long enough.
+    Tricks only come from `free` hands (not steering) and fire once per gesture: drop it and repeat to fire again."""
 
     def __init__(self):
-        self.want, self.since = None, 0.0
+        self.want, self.since, self.done = None, 0.0, False
 
-    def update(self, t, hands, flying):
+    def hold(self):
+        return {"takeoff": TAKEOFF_HOLD, "land": LAND_HOLD}.get(self.want, TRICK_HOLD)
+
+    def update(self, t, hands, flying, free=None):
         seen = {gesture(lm) for lm in hands}
         want = "takeoff" if not flying and "palm" in seen else "land" if flying and "thumbs_down" in seen else None
+        if want is None and flying:
+            want = next((k for k in map(trick, hands if free is None else free) if k), None)
         if want != self.want:
-            self.want, self.since = want, t
+            self.want, self.since, self.done = want, t, False
             return None
-        if want and t - self.since >= (TAKEOFF_HOLD if want == "takeoff" else LAND_HOLD):
-            self.since = t  # re-arm; both events are idempotent if main hasn't caught up yet
+        if want and not self.done and t - self.since >= self.hold():
+            self.since, self.done = t, want in TRICKS  # takeoff/land re-arm (idempotent); tricks wait for a new gesture
             return want
         return None
 
@@ -235,6 +270,11 @@ class HandPilot:
             raise RuntimeError("hand tracking thread crashed") from self.error
         return r if time.perf_counter() - r.stamp < STALE else r._replace(cmd=np.zeros(4), engaged=False, event=None)
 
+    def _hint(self, t):
+        e = self.events
+        if e.want in TRICKS and not e.done:
+            return "%s %d%%" % (e.want.replace("_", " ").upper(), round(min(100, 100 * (t - e.since) / e.hold())))
+
     def detect(self, frame, ts_ms):
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         res = self.landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts_ms)
@@ -251,14 +291,17 @@ class HandPilot:
                 frame, t = cv2.flip(frame, 1), time.perf_counter()  # mirror so it feels like a mirror
                 hands, worlds = self.detect(frame, int((t - t0) * 1000))
                 cmd, info = self.sticks.update(t, hands, worlds)
-                event = self.events.update(t, hands, self.flying)
-                self.reading = Reading(self.reading.seq + 1, t, cmd, bool(self.sticks.grab), event, draw(frame, cmd, info, self.sticks.dbg, self.sticks.fingers))
+                free = [lm for i, lm in enumerate(hands) if self.sticks.sides.get(i) not in self.sticks.grab]
+                event = self.events.update(t, hands, self.flying, free)
+                self.reading = Reading(self.reading.seq + 1, t, cmd, bool(self.sticks.grab), event, draw(frame, cmd, info, self.sticks.dbg, self.sticks.fingers, self._hint(t)))
         except Exception as e:  # surfaced by latest() instead of silently freezing the sticks
             self.error = e
 
 
-def draw(frame, cmd, info, dbg=None, fingers=None):
+def draw(frame, cmd, info, dbg=None, fingers=None, hint=None):
     h, w = frame.shape[:2]
+    if hint:  # a trick gesture is being held: show it charging
+        cv2.putText(frame, hint, (w // 2 - 90, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 165, 255), 2)
     for right, label in ((False, "ALT / YAW"), (True, "FWD / STRAFE")):
         cv2.rectangle(frame, (int(w * 0.5 * right), 0), (int(w * (0.5 + 0.5 * right)) - 1, h - 1), (90, 90, 90), 1)
         cv2.putText(frame, label, (int(w * (0.75 if right else 0.25)) - 60, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)

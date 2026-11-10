@@ -1,5 +1,5 @@
 """Fly the simulated drone with your hands: python main.py  (q in the camera window quits, r resets)
-Keys (camera window): t/y spin 360, f/b flip, a/d roll flip.
+Tricks: with a hand that isn't steering, thumbs-up = spin, point up/down/left/right = front/back/left/right flip; or keys t/y spin, f/b flip, a/d roll in the camera window.
 Open hand to grab a stick (--pinch: pinch instead), fist to let go; hold an open palm to take off, thumbs-down to land (see hands.py).
 Camera and hand tracking run on their own thread; physics and viewer run at a fixed rate.
 --pinch: grab with a thumb-index pinch instead of an open hand.
@@ -25,6 +25,9 @@ FLIPS = {ord("f"): (1, 1), ord("b"): (1, -1), ord("a"): (0, -1), ord("d"): (0, 1
 cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 assert cap.isOpened(), "cannot open webcam 0"
 pilot, drone = HandPilot(cap, tilt="--tilt" in sys.argv, clutch="pinch" if "--pinch" in sys.argv else "palm"), Drone(landed=True)
+EVENTS = {"takeoff": drone.takeoff, "land": drone.land, "spin_left": lambda: drone.spin(1), "spin_right": lambda: drone.spin(-1),
+          "flip_front": lambda: drone.flip(1, 1), "flip_back": lambda: drone.flip(1, -1),
+          "roll_left": lambda: drone.flip(0, -1), "roll_right": lambda: drone.flip(0, 1)}
 seen, blank = 0, np.zeros((480, 640, 3), np.uint8)
 race = game.Race(DT) if "--game" in sys.argv else None
 # WSL2 does not forward UDP from Windows localhost, so target WSL's own (per-boot) IP
@@ -37,7 +40,7 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
     while viewer.is_running():
         r = pilot.latest()
         if r.seq != seen and r.event:  # act on each camera frame's event once
-            drone.takeoff() if r.event == "takeoff" else drone.land()
+            EVENTS[r.event]()
         seen = r.seq
         pilot.flying = drone.flying
         cmd = ros.exchange(r.cmd, r.engaged, drone.data) if ros else r.cmd

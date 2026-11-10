@@ -11,10 +11,10 @@ from hands import Events, HandPilot, OneEuro, Sticks, gesture
 S = 0.15  # palm size in image fractions
 
 
-def hand(x, y, fingers=(1, 1, 1, 1), thumb="out", gap=None, rot=0.0, sz=S):
+def hand(x, y, fingers=(1, 1, 1, 1), thumb="out", gap=None, rot=0.0, sz=S, aim=0.0):
     """Synthetic 21 landmarks. (x, y) = palm centre (landmark 9); wrist is sz below it.
     fingers = extended flags for index..pinky; thumb in out | tucked | down; gap = pinch gap in palm sizes;
-    sz = palm size; rot = clockwise on-screen roll of the hand in rad (rotates the index/pinky knuckle line)."""
+    sz = palm size; aim = clockwise rotation of the whole hand about the wrist (0 = fingers up); rot = clockwise on-screen roll of the hand in rad (rotates the index/pinky knuckle line)."""
     lm = [P(x=x, y=y) for _ in range(21)]
     lm[0] = P(x=x, y=y + sz)
     for i, (tip, pip) in enumerate(hands.FINGERS):
@@ -23,13 +23,17 @@ def hand(x, y, fingers=(1, 1, 1, 1), thumb="out", gap=None, rot=0.0, sz=S):
         lm[tip] = P(x=fx, y=y + sz - (2.0 if fingers[i] else 0.5) * sz)
     t = {"out": ((-.4, .6), (-.7, .4), (-1.0, .3)),
          "tucked": ((-.4, .6), (-.3, .5), (-.15, .55)),
-         "down": ((-.3, .8), (-.3, 1.3), (-.3, 1.8))}[thumb if gap is None else "out"]
+         "down": ((-.3, .8), (-.3, 1.3), (-.3, 1.8)),
+         "up": ((-.3, .4), (-.35, -.2), (-.4, -.8))}[thumb if gap is None else "out"]
     for i, (dx, dy) in zip((2, 3, 4), t):
         lm[i] = P(x=x + dx * sz, y=y + dy * sz)
     if gap is not None:  # thumb tip meets index tip
         lm[4] = P(x=lm[8].x + gap * sz, y=lm[8].y)
-    c, s_ = np.cos(rot), np.sin(rot)
-    lm[5], lm[17] = (P(x=x + sgn * 0.4 * sz * c, y=y + sgn * 0.4 * sz * s_) for sgn in (-1, 1))
+    if aim:  # turn the whole hand about the wrist
+        wx, wy, ca, sa = lm[0].x, lm[0].y, np.cos(aim), np.sin(aim)
+        lm = [P(x=wx + (p.x - wx) * ca - (p.y - wy) * sa, y=wy + (p.x - wx) * sa + (p.y - wy) * ca) for p in lm]
+    c, s_ = np.cos(rot + aim), np.sin(rot + aim)
+    lm[5], lm[17] = (P(x=lm[9].x + sgn * 0.4 * sz * c, y=lm[9].y + sgn * 0.4 * sz * s_) for sgn in (-1, 1))
     return lm
 
 
@@ -227,6 +231,43 @@ run(st, lambda: [hand(.75, .5, gap=0.1)], frames=3)
 cmd = run(st, lambda: [hand(.75, .5, gap=0.1)], t0=1, world_fn=lambda: world(0.5))
 assert not cmd.any() and max(abs(v) for v in st.dbg[True]) < 1, f"stick jumped when world landmarks appeared: {cmd} {st.dbg}"
 
+# ---- tricks: only a free hand, only the right shape, held long enough, once per gesture
+THUMB_UP = dict(fingers=(0, 0, 0, 0), thumb="up")
+POINT = dict(fingers=(1, 0, 0, 0), thumb="tucked")
+assert gesture(hand(.5, .5, **THUMB_UP)) == "thumbs_up" and gesture(hand(.5, .5, **POINT)) == "point"
+assert gesture(hand(.5, .5, (0, 0, 0, 0), "tucked")) == "fist" and gesture(hand(.5, .5, (0, 0, 0, 0), "down")) == "thumbs_down"
+assert hands.trick(hand(.25, .5, **THUMB_UP)) == "spin_left" and hands.trick(hand(.75, .5, **THUMB_UP)) == "spin_right"
+for aim, want in ((0, "flip_front"), (np.pi, "flip_back"), (-np.pi / 2, "roll_left"), (np.pi / 2, "roll_right")):
+    assert hands.trick(hand(.5, .5, aim=aim, **POINT)) == want, f"pointing at {aim:.2f} rad: {hands.trick(hand(.5, .5, aim=aim, **POINT))}"
+assert hands.trick(hand(.5, .5, aim=0.9, **POINT)) is None, "a diagonal point is ambiguous"
+for name, pose in (("open palm", hand(.5, .5)), ("fist", hand(.5, .5, (0, 0, 0, 0), "tucked")), ("peace", hand(.5, .5, (1, 1, 0, 0), "tucked")),
+                   ("three fingers", hand(.5, .5, (1, 1, 1, 0), "tucked")), ("four fingers thumb tucked", hand(.5, .5, (1, 1, 1, 1), "tucked")),
+                   ("pinch", hand(.5, .5, (1, 0, 0, 0), gap=0.1)), ("thumbs-down", hand(.5, .5, (0, 0, 0, 0), "down"))):
+    assert hands.trick(pose) is None, f"{name} must not be a trick"
+
+
+def trick_fires(pose, seconds=3.0, flying=True, free=None, step=0.1):
+    ev = Events()
+    return [e for e in (ev.update(k * step, [pose], flying, free) for k in range(int(seconds / step))) if e]
+
+
+assert trick_fires(hand(.25, .5, **THUMB_UP)) == ["spin_left"], "fires once, not every half second"
+assert trick_fires(hand(.5, .5, aim=np.pi, **POINT)) == ["flip_back"]
+assert not trick_fires(hand(.25, .5, **THUMB_UP), seconds=0.45), "held too briefly"
+assert not trick_fires(hand(.25, .5, **THUMB_UP), flying=False), "no tricks on the ground"
+assert not trick_fires(hand(.25, .5, **THUMB_UP), free=[]), "a steering hand never does tricks"
+assert not trick_fires(hand(.5, .5, aim=0.9, **POINT)), "diagonal point"
+for pose in (hand(.5, .5), hand(.5, .5, (0, 0, 0, 0), "tucked"), hand(.5, .5, (1, 1, 0, 0), "tucked"), hand(.5, .5, (1, 1, 1, 0), "tucked")):
+    assert not trick_fires(pose), "ordinary shapes must never fire a trick"
+ev = Events()  # drop the gesture and repeat: fires again; changing gesture mid-hold restarts the timer
+log = [ev.update(k * 0.1, [hand(.25, .5, **THUMB_UP)], True) for k in range(7)]
+log += [ev.update(0.7, [hand(.5, .5)], True)]
+log += [ev.update(0.8 + k * 0.1, [hand(.25, .5, **THUMB_UP)], True) for k in range(7)]
+assert [e for e in log if e] == ["spin_left", "spin_left"], log
+ev = Events()
+assert [ev.update(k * 0.1, [hand(.5, .5, aim=np.pi, **POINT) if k < 3 else hand(.5, .5, **POINT)], True) for k in range(8)].count(None) == 8,     "switching from back to front flip restarts the hold"
+assert ev.update(0.8, [hand(.5, .5, **POINT)], True) == "flip_front"
+
 # ---- takeoff / land: only the right gesture, held long enough, in the right state
 def fires(pose, flying, seconds=5.0, step=0.1):
     ev = Events()
@@ -285,4 +326,18 @@ try:
     raise AssertionError("worker crash must surface")
 except RuntimeError:
     pass
+# ---- the pilot lets only hands that are not steering do tricks, and shows the hold charging
+pilot2 = HandPilot(Cap())
+time.sleep(1.5)
+st = pilot2.sticks
+st.update(0.0, [hand(.75, .5)])  # right hand steering (open, grabbed)
+free = [lm for i, lm in enumerate([hand(.75, .5), hand(.25, .5, **THUMB_UP)]) if st.sides.get(i) not in st.grab]
+assert len(free) == 1 and gesture(free[0]) == "thumbs_up", "only the non-steering hand is free"
+pilot2.events.update(1.0, free, True)
+assert pilot2._hint(1.2) == "SPIN LEFT 40%", pilot2._hint(1.2)
+pilot2.cap.gate.set()
+
+src = open("main.py").read()  # every gesture event must be wired to the drone in main.py
+for name in hands.TRICKS + ("takeoff", "land"):
+    assert '"%s"' % name in src, f"main.py does not handle the {name} event"
 print("ok")
