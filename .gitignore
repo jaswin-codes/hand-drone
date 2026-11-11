@@ -2,3 +2,6 @@
 __pycache__/
 models/
 best_run.json
+# Local secrets and OneNote stubs
+.env
+*.onetoc2
