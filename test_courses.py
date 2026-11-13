@@ -98,7 +98,9 @@ courses.DIR = tmp = tempfile.mkdtemp()  # never write into the real courses/ fol
 try:
     courses.save("mine", good)
     assert courses.names() == ["mine"]
-    assert courses.load("mine") == {**courses.validate(good), "name": "mine"}
+    m = courses.load("mine")  # a city is expanded on load, ahead of the explicit buildings
+    assert m["buildings"] == courses.city(7) + [[1, 1, 0.5, 0.5, 2]] and len(m["buildings"]) == 65
+    assert {**m, "buildings": None} == {**courses.validate(good), "name": "mine", "buildings": None}
     assert json.load(open(os.path.join(tmp, "mine.json")))["laps"] == 2
     try:
         courses.save("mine2", {"gates": []})

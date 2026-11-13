@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -71,9 +72,22 @@ def _path(name):
     return os.path.join(DIR, name + ".json")
 
 
+PITCH, STREET, BLOCK, LOT = 20.0, 6.0, 14.0, 6.5  # street spacing, street width, block side, lot side (m); 2 lots + 1 m alley = a block
+
+
+def city(seed):
+    """Stylised Manhattan: 4x4 blocks (centres (i+.5)*PITCH, i in -2..1) of 2x2 lots, random heights; streets stay clear."""
+    rng = random.Random(seed)
+    off = (BLOCK - LOT) / 2
+    return [[(i + .5) * PITCH + sx * off, (j + .5) * PITCH + sy * off, LOT, LOT, round(rng.uniform(10, 30) * 2) / 2]
+            for i in range(-2, 2) for j in range(-2, 2) for sx in (-1, 1) for sy in (-1, 1)]
+
+
 def load(name):
     with open(_path(name)) as f:
         c = validate(json.load(f))
+    if "city" in c:
+        c["buildings"] = city(c["city"]["seed"]) + c.get("buildings", [])
     c["name"] = name
     return c
 
