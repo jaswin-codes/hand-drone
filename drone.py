@@ -19,21 +19,33 @@ FLIP_MIN_Z = 0.8  # flips need this much height to recover
 PUNCH_T, PUNCH_FRAC = 0.2, 0.8  # flip: climb burst (s, fraction of max total thrust) before rotating
 FLIP_RATE, FLIP_THRUST, FLIP_EXIT = 18.0, 0.7, 0.7  # rad/s, collective (x weight) while rotating, rad short of 2*pi to hand back
 
-XML = f"""
+
+def scene_xml(course=None):
+    """MJCF for the world: the default four pillars, or one box per building in the course dict."""
+    bs = course.get("buildings", []) if course else []
+    half = max([30] + [1.5 * max(abs(cx) + w / 2, abs(cy) + d / 2) + 10 for cx, cy, w, d, h in bs])  # plane half-size
+    rep = 10 * half / 30  # keep checker tiles the same size on a bigger plane
+    if course:  # a course brings its own scenery (none = empty field); only course=None gets the pillars
+        walls = "".join(f'<geom name="bld{i}" type="box" pos="{cx} {cy} {h / 2}" size="{w / 2} {d / 2} {h / 2}" '
+                        f'rgba="{.35 + .05 * (i % 5):.2f} {.37 + .05 * (i % 5):.2f} {.42 + .05 * (i % 5):.2f} 1"/>'
+                        for i, (cx, cy, w, d, h) in enumerate(bs))
+    else:
+        walls = """<geom name="bld0" type="box" pos="4 0 .5" size=".3 .3 .5" rgba="1 .3 .3 1"/>
+    <geom name="bld1" type="box" pos="0 4 1" size=".3 .3 1" rgba=".3 1 .3 1"/>
+    <geom name="bld2" type="box" pos="-4 0 1.5" size=".3 .3 1.5" rgba=".3 .3 1 1"/>
+    <geom name="bld3" type="box" pos="0 -4 .75" size=".3 .3 .75" rgba="1 1 .3 1"/>"""
+    return f"""
 <mujoco model="quad">
   <option timestep="0.004"/>
   <asset>
     <texture type="skybox" builtin="gradient" rgb1=".5 .7 .9" rgb2=".1 .1 .2" width="512" height="512"/>
     <texture name="grid" type="2d" builtin="checker" rgb1=".25 .35 .45" rgb2=".15 .25 .35" width="300" height="300"/>
-    <material name="grid" texture="grid" texrepeat="10 10" reflectance=".1"/>
+    <material name="grid" texture="grid" texrepeat="{rep:g} {rep:g}" reflectance=".1"/>
   </asset>
   <worldbody>
     <light pos="0 0 6" dir="0 0 -1" directional="true"/>
-    <geom type="plane" size="30 30 .1" material="grid"/>
-    <geom type="box" pos="4 0 .5" size=".3 .3 .5" rgba="1 .3 .3 1"/>
-    <geom type="box" pos="0 4 1" size=".3 .3 1" rgba=".3 1 .3 1"/>
-    <geom type="box" pos="-4 0 1.5" size=".3 .3 1.5" rgba=".3 .3 1 1"/>
-    <geom type="box" pos="0 -4 .75" size=".3 .3 .75" rgba="1 1 .3 1"/>
+    <geom type="plane" size="{half:g} {half:g} .1" material="grid"/>
+    {walls}
     <body name="quad" pos="0 0 0.05">
       <freejoint/>
       <inertial pos="0 0 0" mass="{MASS}" diaginertia="0.003 0.003 0.006"/>
@@ -49,6 +61,9 @@ XML = f"""
   </actuator>
 </mujoco>
 """
+
+
+XML = scene_xml()
 
 # wrench [thrust, roll torque, pitch torque, yaw torque] = A @ motor thrusts
 _A = np.array([np.ones(4), XY[:, 1], -XY[:, 0], K_YAW * SPIN])
@@ -67,17 +82,21 @@ def wrap(a):
 
 
 class Drone:
-    def __init__(self, hover_height=1.0, landed=False):
+    def __init__(self, hover_height=1.0, landed=False, course=None):
         self.landed_at_start = landed
-        self.model = mujoco.MjModel.from_xml_string(XML)
+        course = course or {}
+        self.start, self.ceiling = course.get("start", (0.0, 0.0)), course.get("ceiling", math.inf)
+        self.model = mujoco.MjModel.from_xml_string(scene_xml(course or None))
         self.data = mujoco.MjData(self.model)
         self.body = self.model.body("quad").id
-        self.hover_height = hover_height
+        self.hover_height = min(hover_height, self.ceiling)
+        self._quad_geoms = {g for g in range(self.model.ngeom) if self.model.geom_bodyid[g] == self.body}
+        self._bld_geoms = {g for g in range(self.model.ngeom) if self.model.geom(g).name.startswith("bld")}
         self.reset()
 
     def reset(self):
         mujoco.mj_resetData(self.model, self.data)
-        self.data.qpos[2] = 0.05
+        self.data.qpos[:3] = [*self.start, 0.05]
         self.data.qpos[3] = 1  # identity quaternion
         # unless landed, auto-takeoff to hover_height
         self.z_des, self.yaw_des, self.landing = (0.0 if self.landed_at_start else self.hover_height), 0.0, False
@@ -114,6 +133,22 @@ class Drone:
         return self.data.qpos[:3]
 
     @property
+    def vel(self):
+        return self.data.qvel[:3]
+
+    @property
+    def tilt(self):
+        """Angle (rad) between the body z axis and world up."""
+        x, y = self.data.qpos[4:6]
+        return math.acos(max(-1.0, min(1.0, 1 - 2 * (x * x + y * y))))
+
+    def touching(self):
+        """True if the quad is in contact with a building (the floor does not count)."""
+        c = self.data.contact
+        return any((a in self._quad_geoms and b in self._bld_geoms) or (b in self._quad_geoms and a in self._bld_geoms)
+                   for a, b in zip(c.geom1[:self.data.ncon], c.geom2[:self.data.ncon]))
+
+    @property
     def yaw(self):
         return euler(self.data.qpos[3:7])[2]
 
@@ -147,7 +182,8 @@ class Drone:
                 return
 
         # altitude hold: stick moves the target height
-        self.z_des = max(0.0, self.z_des + vz * dt)
+        self.z_des = min(max(0.0, self.z_des + vz * dt), self.ceiling)
+        vz = min(vz, 0) if self.z_des >= self.ceiling else vz  # at the ceiling the climb feed-forward would overshoot it
         az = 6.0 * (self.z_des - d.qpos[2]) + 4.0 * (vz - v[2])
         thrust = MASS * (G + az) / max(math.cos(roll) * math.cos(pitch), 0.5)
 
