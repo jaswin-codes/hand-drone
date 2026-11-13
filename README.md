@@ -40,16 +40,35 @@ estimated depth, so it is noisier than roll (smoothed by the filter) and its sig
 if it feels reversed, set `PITCH_SIGN = -1` in `hands.py`.
 
 ## Test
-From the project folder in PowerShell: `.venv\Scripts\python test_drone.py` (headless flight checks), `.venv\Scripts\python test_hands.py` (clutch, gestures, filter, camera safety), `.venv\Scripts\python test_rosio.py` (wire format and link), `.venv\Scripts\python test_game.py` (gate crossing, timer, best/ghost, and a pilot that flies the whole course). ROS2 end to end, in WSL: `bash test_ros.sh`.
+From the project folder in PowerShell: `.venv\Scripts\python test_drone.py` (headless flight checks), `.venv\Scripts\python test_hands.py` (clutch, gestures, filter, camera safety), `.venv\Scripts\python test_rosio.py` (wire format and link), `.venv\Scripts\python test_game.py` (gate crossing, laps, timer, best/ghost, and a pilot that flies the classic and loop courses), `.venv\Scripts\python test_courses.py`, `test_city.py`, `test_delivery.py` (zones, food damage, rating, delivery flights in the sim) and `test_editor.py`. ROS2 end to end, in WSL: `bash test_ros.sh`.
 
 ## Files
-`drone.py` MuJoCo model + velocity controller, `hands.py` webcam to commands (camera thread), `main.py` the loop, `rosio.py` + `ros2_bridge.py` the ROS2 link, `game.py` race gates/timer/ghost.
+`drone.py` MuJoCo model + velocity controller, `hands.py` webcam to commands (camera thread), `main.py` the loop, `rosio.py` + `ros2_bridge.py` the ROS2 link, `game.py` race gates/laps/timer/ghost, `courses.py` + `courses/*.json` course files and the New York generator, `delivery.py` delivery mode, `editor.py` course editor.
 
-## Race mode
-`.venv\Scripts\python main.py --game` puts 5 gates in the sim. Fly through them in order: passing gate 1 starts the clock,
-the last gate stops it. The next gate is green, passed ones grey. Your best run is saved to `best_run.json` (git-ignored) and
-replays as a white ghost ball on later runs. `r` resets the drone and the race. The timer and gate count show in the camera window.
-Works together with `--ros`.
+## Game modes
+Pick a course with `.venv\Scripts\python main.py --course NAME` (`--game` alone = `classic`). Works together with `--ros`, `--tilt`, `--pinch`.
+Courses live in `courses/NAME.json`; `r` resets the drone and the game.
+
+| Course | What it is |
+|---|---|
+| `classic` | 5 gates among 4 pillars, point to point |
+| `loop` | 6-gate circuit, 3 laps (gate 1 is the lap line; the HUD shows lap and gate, laps are timed) |
+| `newyork` | delivery mode in a stylised New York: 64 skyscrapers (10-30 m) on a street grid, flight ceiling 6 m, so you fly the street canyons |
+
+**Races** (`classic`, `loop`): passing gate 1 starts the clock, the last gate (or the last lap) stops it. The next gate is green, passed ones grey.
+Your best run per course is saved to `best_<course>_<hash>.json` (git-ignored; changing a course's gates starts a fresh best) and replays as a white ghost ball.
+
+**Delivery** (`newyork`): fly to the orange pad and hover on it (under 1.5 m high, nearly still) for 1 s to pick the food up; the clock starts there.
+Then hover on the green pad for 1 s within the time limit (par 45 s, limit 90 s). A tall beam marks the active pad. The ball above the drone is the food (green to red).
+Food (100 %) is lost to tilting more than ~12 degrees (hard turns, sudden stops, flips) and to hitting a building (15 points plus 10 per m/s of speed). 0 % = ruined, over the limit = failed.
+Rating (1-3 stars, 0 if failed): 40 % time against par, 35 % food left, 25 % smoothness (mean jerk of the flight; gentle steering scores high). Flying a flip while carrying costs about half the food.
+![New York course from above](docs/newyork.png)
+
+## Course editor
+`.venv\Scripts\python editor.py NAME` opens a top-down map (10 px per metre, +y up) of `courses/NAME.json`, or a new course if it does not exist yet. Then `main.py --course NAME` flies it.
+Keys: `g` gates (left click adds, z = current height), `b` buildings (two clicks = opposite corners), `s` start, `r` restaurant, `c` customer pad (both pads = delivery course), `+`/`-` height of the current thing,
+`l` toggle lap mode (0 or 3 laps), `u` undo, right click deletes the nearest item, `w` saves (refuses an invalid course and says why), `q` quits.
+A gate faces the next gate; with laps the last gate faces gate 1. A course with a `"city": {"seed": N}` key (like `newyork`) is expanded into buildings when loaded; saving it from the editor writes the buildings out.
 
 ## ROS2 (WSL)
 Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face of the sim, linked over UDP.
@@ -72,7 +91,7 @@ Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face
 3. Make a fist: drone hovers (a peace sign does nothing either). Thumbs-down 0.8 s: it lands.
 4. `.venv\Scripts\python main.py --tilt`: open your hand, then roll/tip the hand without moving it. Check the on-screen degrees move the right way
    (clockwise roll = positive degrees = strafe right; fingers toward camera = positive pitch = forward). Flip `PITCH_SIGN` if reversed.
-5. `.venv\Scripts\python main.py --game`: fly through the green gate; clock starts. Finish all 5; run again to see the ghost. `r` resets.
+5. `.venv\Scripts\python main.py --game`: fly through the green gate; clock starts. Finish all 5; run again to see the ghost. `r` resets. `--course loop`: 3 timed laps. `--course newyork`: pick up at the orange pad, deliver to the green one; check the food and rating feel fair (see `TILT_OK`, `TILT_RATE`, `JERK_BAD`, `par`/`limit` in `delivery.py` / `courses/newyork.json`).
 6. ROS2: start `ros2_bridge.py` in WSL, then `.venv\Scripts\python main.py --ros`; the camera window says "ROS bridge: connected". Then
    `ros2 topic echo /odom` and fly; try `ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 1.0}}"` with hands idle.
 7. Tricks: take off, make a fist with one hand, then thumbs-up for 0.5 s (spin). Point a finger up (front flip). Check the other hand keeps steering.
