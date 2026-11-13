@@ -1,5 +1,6 @@
-"""Race mode (main.py --game): fly through the gates in order. Passing gate 1 starts the clock,
-passing the last one stops it. Your best run is saved and replayed as a ghost."""
+"""Race mode (main.py --game / --course NAME): fly through the gates in order. Passing gate 1 starts the clock,
+passing the last one stops it. With laps >= 1 the gates form a circuit: gate 1 is the lap line and the race ends on
+its last crossing. Your best run is saved and replayed as a ghost."""
 import json
 import math
 import os
@@ -7,15 +8,18 @@ import os
 import mujoco
 import numpy as np
 
+import courses
+
 W, H = 1.4, 1.2  # gate opening: width, height (m)
-COURSE = [(3, 0, 1.2), (6, 2, 1.4), (7, 5.5, 1.0), (4, 8, 1.4), (0, 6, 1.0)]  # gate centres; each faces the next gate
+COURSE = courses.load("classic")["gates"]  # gate centres; each faces the next gate
 BEST_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "best_run.json")
 GREEN, ORANGE, GREY = (0.2, 1, 0.3, 1), (1, 0.55, 0.1, 1), (0.5, 0.55, 0.6, 0.6)
 
 
-def gate_yaws(course):
-    yaws = [math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in zip(course, course[1:])]
-    return yaws + [yaws[-1]]
+def gate_yaws(course, closed=False):
+    """Each gate faces the next; the last one repeats its heading, or faces gate 0 if closed (a circuit)."""
+    yaws = [math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in zip(course, list(course[1:]) + list(course[:1]) * closed)]
+    return yaws if closed else yaws + [yaws[-1]]
 
 
 def crossed(prev, pos, centre, yaw):
@@ -34,8 +38,11 @@ def crossed(prev, pos, centre, yaw):
 
 
 class Race:
-    def __init__(self, dt, course=COURSE, best_file=BEST_FILE):
-        self.dt, self.course, self.yaws, self.best_file = dt, [np.array(g, dtype=float) for g in course], gate_yaws(course), best_file
+    def __init__(self, dt, course=COURSE, best_file=BEST_FILE, laps=0):
+        self.dt, self.course, self.yaws, self.best_file = dt, [np.array(g, dtype=float) for g in course], gate_yaws(course, laps >= 1), best_file
+        n = len(course)
+        # gate indices in crossing order; self.next is the position in it (laps >= 1: gate 0 opens and closes every lap)
+        self.laps, self.seq = laps, list(range(n)) if laps < 1 else [0] + (list(range(1, n)) + [0]) * laps
         self.best = None
         try:
             with open(best_file) as f:
@@ -48,22 +55,25 @@ class Race:
         self.reset()
 
     def reset(self):
-        self.next, self.t, self.traj, self.finished, self.new_best = 0, None, [], False, False
+        self.next, self.t, self.traj, self.finished, self.new_best, self.laps_t = 0, None, [], False, False, []
 
     def update(self, prev, pos):
-        """Call once per physics frame (self.dt apart). Returns 'start' | 'gate' | 'finish' | None."""
+        """Call once per physics frame (self.dt apart). Returns 'start' | 'gate' | 'lap' | 'finish' | None."""
         if self.finished:
             return None
         if self.t is not None:
             self.t += self.dt
             self.traj.append([round(float(v), 3) for v in pos])
-        if not crossed(prev, pos, self.course[self.next], self.yaws[self.next]):
+        g = self.seq[self.next]
+        if not crossed(prev, pos, self.course[g], self.yaws[g]):
             return None
         self.next += 1
         if self.t is None:
             self.t, self.traj = 0.0, [[round(float(v), 3) for v in pos]]
             return "start"
-        if self.next == len(self.course):
+        if self.laps >= 1 and g == 0:
+            self.laps_t.append(self.t)
+        if self.next == len(self.seq):
             self.finished = True
             if self.best is None or self.t < self.best["time"]:
                 self.best, self.new_best = {"time": self.t, "dt": self.dt, "traj": self.traj}, True
@@ -73,7 +83,12 @@ class Race:
                 except OSError as e:  # read-only folder etc.: keep racing, just don't persist
                     print("could not save best run:", e)
             return "finish"
-        return "gate"
+        return "lap" if self.laps >= 1 and g == 0 else "gate"
+
+    @property
+    def gate(self):
+        """Index of the gate to fly through next (len(course) once finished)."""
+        return self.seq[self.next] if self.next < len(self.seq) else len(self.course)
 
     def ghost(self):
         """Best run's position at the current race time, or None."""
@@ -85,10 +100,12 @@ class Race:
         n = len(self.course)
         best = "" if self.best is None else "   best %.2f s" % self.best["time"]
         if self.finished:
-            return ["FINISHED %.2f s%s   (r = retry)" % (self.t, "  NEW BEST!" if self.new_best else ""), best.strip()]
+            laps = "".join(" %.1f" % (b - a) for a, b in zip([0] + self.laps_t, self.laps_t))
+            return ["FINISHED %.2f s%s%s   (r = retry)" % (self.t, "  laps" + laps if laps else "", "  NEW BEST!" if self.new_best else ""), best.strip()]
         if self.t is None:
             return ["Fly through gate 1 to start the clock" + best]
-        return ["GATE %d/%d   %.2f s%s" % (self.next, n, self.t, best)]
+        lap = "LAP %d/%d  " % ((self.next - 1) // n + 1, self.laps) if self.laps >= 1 else ""
+        return ["%sGATE %d/%d   %.2f s%s" % (lap, (self.next - 1) % n + 1 if lap else self.next, n, self.t, best)]
 
 
 def _box(scn, centre, yaw, local, size, rgba):
@@ -104,7 +121,7 @@ def draw(scn, race):
     scn.ngeom = 0
     t = 0.03
     for i, (c, yaw) in enumerate(zip(race.course, race.yaws)):
-        rgba = GREY if i < race.next else GREEN if i == race.next else ORANGE
+        rgba = GREY if i < race.gate else GREEN if i == race.gate else ORANGE
         for y in (-W / 2, W / 2):
             _box(scn, c, yaw, (0, y, 0), (t, t, H / 2 + t), rgba)
         for z in (-H / 2, H / 2):

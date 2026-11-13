@@ -4,7 +4,7 @@ Open hand to grab a stick (--pinch: pinch instead), fist to let go; hold an open
 Camera and hand tracking run on their own thread; physics and viewer run at a fixed rate.
 --pinch: grab with a thumb-index pinch instead of an open hand.
 --tilt: control by hand tilt (wrist roll + finger pitch) instead of hand position.
---game: race through gates against the clock and your ghost (game.py).
+--game / --course NAME: race through the gates of a course (courses/NAME.json, default classic) against the clock and your ghost (game.py).
 --ros: the sim flies on /cmd_vel from the ROS2 bridge (ros2_bridge.py in WSL) instead of straight from the hands."""
 import subprocess
 import sys
@@ -14,6 +14,7 @@ import cv2
 import mujoco.viewer
 import numpy as np
 
+import courses
 import game
 from drone import Drone
 from hands import HandPilot
@@ -22,14 +23,36 @@ from rosio import RosLink
 DT = 4 * 0.004  # four physics steps per frame, ~62 Hz
 FLIPS = {ord("f"): (1, 1), ord("b"): (1, -1), ord("a"): (0, -1), ord("d"): (0, 1)}  # key -> (axis, sign): front, back, roll left, roll right
 
+
+def pick_course():
+    """Course for --game / --course NAME, or None; exits with a one-line message if it can't be used."""
+    if "--course" not in sys.argv and "--game" not in sys.argv:
+        return None
+    i, name = sys.argv.index("--course") if "--course" in sys.argv else -1, "classic"
+    if i >= 0:
+        if i + 1 >= len(sys.argv):
+            sys.exit("--course needs a name; available: " + ", ".join(courses.names()))
+        name = sys.argv[i + 1]
+    try:
+        c = courses.load(name)
+    except FileNotFoundError:
+        sys.exit("no course %r; available: %s" % (name, ", ".join(courses.names())))
+    except (ValueError, OSError) as e:
+        sys.exit("bad course %r: %s" % (name, e))
+    if "pads" in c:
+        sys.exit("delivery courses are not playable yet")
+    return c
+
+
+course = pick_course()
 cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 assert cap.isOpened(), "cannot open webcam 0"
-pilot, drone = HandPilot(cap, tilt="--tilt" in sys.argv, clutch="pinch" if "--pinch" in sys.argv else "palm"), Drone(landed=True)
+pilot, drone = HandPilot(cap, tilt="--tilt" in sys.argv, clutch="pinch" if "--pinch" in sys.argv else "palm"), Drone(landed=True, course=course)
 EVENTS = {"takeoff": drone.takeoff, "land": drone.land, "spin_left": lambda: drone.spin(1), "spin_right": lambda: drone.spin(-1),
           "flip_front": lambda: drone.flip(1, 1), "flip_back": lambda: drone.flip(1, -1),
           "roll_left": lambda: drone.flip(0, -1), "roll_right": lambda: drone.flip(0, 1)}
 seen, blank = 0, np.zeros((480, 640, 3), np.uint8)
-race = game.Race(DT) if "--game" in sys.argv else None
+race = game.Race(DT, course["gates"], courses.best_file(course), course["laps"]) if course else None
 # WSL2 does not forward UDP from Windows localhost, so target WSL's own (per-boot) IP
 ros = RosLink(subprocess.check_output(["wsl", "hostname", "-I"], text=True).split()[0]) if "--ros" in sys.argv else None
 
