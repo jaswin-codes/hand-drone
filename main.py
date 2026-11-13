@@ -5,6 +5,7 @@ Camera and hand tracking run on their own thread; physics and viewer run at a fi
 --pinch: grab with a thumb-index pinch instead of an open hand.
 --tilt: control by hand tilt (wrist roll + finger pitch) instead of hand position.
 --game / --course NAME: race through the gates of a course (courses/NAME.json, default classic) against the clock and your ghost (game.py).
+--course newyork: delivery mode, pick the food up at the orange pad and hover at the green pad in time (delivery.py).
 --ros: the sim flies on /cmd_vel from the ROS2 bridge (ros2_bridge.py in WSL) instead of straight from the hands."""
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import mujoco.viewer
 import numpy as np
 
 import courses
+import delivery
 import game
 from drone import Drone
 from hands import HandPilot
@@ -39,8 +41,8 @@ def pick_course():
         sys.exit("no course %r; available: %s" % (name, ", ".join(courses.names())))
     except (ValueError, OSError) as e:
         sys.exit("bad course %r: %s" % (name, e))
-    if "pads" in c:
-        sys.exit("delivery courses are not playable yet")
+    if "pads" in c and not ("par" in c and "limit" in c):
+        sys.exit("delivery course %r needs par and limit" % name)
     return c
 
 
@@ -52,7 +54,10 @@ EVENTS = {"takeoff": drone.takeoff, "land": drone.land, "spin_left": lambda: dro
           "flip_front": lambda: drone.flip(1, 1), "flip_back": lambda: drone.flip(1, -1),
           "roll_left": lambda: drone.flip(0, -1), "roll_right": lambda: drone.flip(0, 1)}
 seen, blank = 0, np.zeros((480, 640, 3), np.uint8)
-race = game.Race(DT, course["gates"], courses.best_file(course), course["laps"]) if course else None
+delivering = course is not None and "pads" in course
+race = game.Race(DT, course["gates"], courses.best_file(course), course["laps"]) if course and not delivering else None
+mission = delivery.Delivery(DT, course) if delivering else None  # race or mission, never both
+game_on = race or mission
 # WSL2 does not forward UDP from Windows localhost, so target WSL's own (per-boot) IP
 ros = RosLink(subprocess.check_output(["wsl", "hostname", "-I"], text=True).split()[0]) if "--ros" in sys.argv else None
 
@@ -73,6 +78,9 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
             if race:
                 race.update(prev, drone.pos)
                 game.draw(viewer.user_scn, race)
+            if mission:
+                mission.update(drone.pos, drone.vel, drone.tilt, drone.touching())
+                mission.draw(viewer.user_scn)
         viewer.cam.azimuth = np.degrees(drone.yaw)  # chase camera follows heading
         viewer.sync()
         frame = blank if r.frame is None else r.frame.copy()
@@ -81,7 +89,7 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
         if ros:
             cv2.putText(frame, "ROS bridge: " + ("connected" if ros.alive else "WAITING (is ros2_bridge.py running?)"),
                         (10, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0) if ros.alive else (0, 0, 255), 2)
-        for i, line in enumerate(race.hud() if race else ()):
+        for i, line in enumerate(game_on.hud() if game_on else ()):
             cv2.putText(frame, line, (10, 115 + 28 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
         cv2.putText(frame, "keys: t/y spin 360  f/b flip  a/d roll flip  r reset  q quit", (10, frame.shape[0] - 38),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.45, (200, 200, 200), 1)
@@ -98,8 +106,8 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
         if key == ord("r"):
             with viewer.lock():
                 drone.reset()
-            if race:
-                race.reset()
+            if game_on:
+                game_on.reset()
         next_t += DT
         time.sleep(max(0.0, next_t - time.perf_counter()))
         next_t = max(next_t, time.perf_counter() - 0.1)  # don't spiral if a frame ran long
