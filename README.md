@@ -56,12 +56,12 @@ Courses live in `courses/NAME.json`; `r` resets the drone and the game.
 | `newyork` | delivery mode in a stylised New York: 64 skyscrapers (10-30 m) on a street grid, flight ceiling 6 m, so you fly the street canyons |
 
 **Races** (`classic`, `loop`): passing gate 1 starts the clock, the last gate (or the last lap) stops it. The next gate is green, passed ones grey.
-Your best run per course is saved to `best_<course>_<hash>.json` (git-ignored; changing a course's gates starts a fresh best) and replays as a white ghost ball.
+Your best run per course is saved to `best_<course>_<hash>.json` (git-ignored; an old `best_run.json` is no longer used; changing a course's gates starts a fresh best) and replays as a white ghost ball.
 
 **Delivery** (`newyork`): fly to the orange pad and hover on it (under 1.5 m high, nearly still) for 1 s to pick the food up; the clock starts there.
 Then hover on the green pad for 1 s within the time limit (par 45 s, limit 90 s). A tall beam marks the active pad. The ball above the drone is the food (green to red).
-Food (100 %) is lost to tilting more than ~12 degrees (hard turns, sudden stops, flips) and to hitting a building (15 points plus 10 per m/s of speed). 0 % = ruined, over the limit = failed.
-Rating (1-3 stars, 0 if failed): 40 % time against par, 35 % food left, 25 % smoothness (mean jerk of the flight; gentle steering scores high). Flying a flip while carrying costs about half the food.
+Food (100 %) is lost to tilting more than ~12 degrees (hard turns, sudden stops, flips) and to hitting a building (15 points plus 10 per m/s of speed, charged once per contact, so scraping along a wall is cheap). 0 % = ruined, over the limit = failed.
+Rating (1-3 stars, 0 if failed): 40 % time against par, 35 % food left, 25 % smoothness (mean jerk of the flight; gentle steering scores high). Flying a flip while carrying costs about 40 % of the food.
 ![New York course from above](docs/newyork.png)
 
 ## Course editor

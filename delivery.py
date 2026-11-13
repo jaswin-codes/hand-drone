@@ -53,6 +53,7 @@ class Delivery:
     def update(self, pos, vel, tilt, hit):
         """Call once per physics frame (self.dt apart; hit = drone.touching()). Returns 'pickup' | 'delivered' | 'failed' | None."""
         self.pos, vel = np.array(pos, dtype=float), np.array(vel, dtype=float)
+        # shortcut: a hit is charged once per contact, so scraping along a wall only costs tilt damage; charge per second of contact if it gets exploited
         speed, new_hit = float(np.linalg.norm(vel)), bool(hit) and not self._hit
         before, self._hit, self._speed = self._speed, bool(hit), speed
         if self.finished:

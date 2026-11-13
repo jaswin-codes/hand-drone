@@ -36,8 +36,9 @@ def validate(c):
     if not isinstance(c, dict):
         raise ValueError("course must be an object")
     laps = c.get("laps", 0)
-    if isinstance(laps, bool) or not isinstance(laps, int) or laps < 0:
-        raise ValueError("laps must be an integer >= 0")
+    if isinstance(laps, bool) or not isinstance(laps, int) or laps < 0 or laps > 99:
+        raise ValueError("laps must be an integer from 0 to 99")
+    # shortcut: start, pads and gates are not checked against the buildings; the editor lets you place them inside one
     gates = c.get("gates", [])
     if not isinstance(gates, (list, tuple)):
         raise ValueError("gates must be a list")
