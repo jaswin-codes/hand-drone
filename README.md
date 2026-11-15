@@ -3,6 +3,10 @@
 Fly a simulated quadrotor (MuJoCo) with your hands through the webcam (OpenCV + MediaPipe).
 Plain Python on Windows; ROS2 is optional, through WSL (see below).
 
+## Requirements
+- Windows with Python 3.11 or 3.12 and a webcam (the sim and hand tracking are tested on Windows; ROS2 is optional, via WSL)
+- Decent front lighting so MediaPipe can track your hands
+
 ## Run
 ```
 py -3.11 -m venv .venv
@@ -11,6 +15,12 @@ py -3.11 -m venv .venv
 ```
 The hand model (7.5 MB) downloads to `models/` on first run. Python 3.11 or 3.12 needed (MediaPipe wheels).
 Camera window: `q` quits, `r` resets the drone.
+
+## Privacy
+The webcam is processed on your computer only. No video or images are recorded, saved or sent anywhere. The one network request is the first-run download of Google's public MediaPipe hand model into `models/`.
+
+## Feedback and bugs
+Tried flying it? Tell me what felt off (controls, gestures, courses): [open an issue](https://github.com/jaswin-codes/hand-drone/issues/new/choose) with your OS, webcam and Python version for bugs. Pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Controls (the image is mirrored, like RC sticks)
 **Show an open hand to grab a stick**; its neutral is where it appeared, so rest your hand anywhere. **Close it to a fist** (or lower it out of view) to let go = stick centred.
@@ -73,7 +83,7 @@ A gate faces the next gate; with laps the last gate faces gate 1. A course with 
 ## ROS2 (WSL)
 Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face of the sim, linked over UDP.
 ```
-# WSL (from /mnt/c/Users/jaswi/Downloads/Projects/hand-drone):  source /opt/ros/jazzy/setup.bash && python3 ros2_bridge.py
+# WSL (from /mnt/c/path/to/hand-drone):  source /opt/ros/jazzy/setup.bash && python3 ros2_bridge.py
 # Windows:                                                      .venv\Scripts\python main.py --ros
 # WSL, another terminal:                                        ros2 topic echo /odom      (also /tf, /cmd_vel)
 ```
@@ -97,3 +107,6 @@ Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face
 7. Tricks: take off, make a fist with one hand, then thumbs-up for 0.5 s (spin). Point a finger up (front flip). Check the other hand keeps steering.
 Knobs if it feels off (all in `hands.py`; `RELEASE_DELAY` = how long a grab survives a fist or dropout, `MAX_YAW` = turn speed): `GRAB_RANGE` (palm sizes of hand travel per full stick) and `MAX_RANGE` (cap on that travel, as a fraction of the image; lower = more sensitive), `TILT_RANGE` (radians per full stick; 0.6 is about 35 degrees),
 `DEADZONE`, `MAX_SPEED`/`MAX_CLIMB`/`MAX_YAW`, `PINCH_ON`/`PINCH_OFF` (--pinch only), `TAKEOFF_HOLD`/`LAND_HOLD`/`TRICK_HOLD`.
+
+## License
+MIT, see [LICENSE](LICENSE). Hand tracking uses Google's MediaPipe hand landmarker model (Apache 2.0); physics is MuJoCo (Apache 2.0).

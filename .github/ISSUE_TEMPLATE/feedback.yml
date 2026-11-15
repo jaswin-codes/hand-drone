@@ -1,0 +1,10 @@
+name: Feedback or idea
+description: How did it feel to fly? What should change or be added?
+labels: [feedback]
+body:
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Your feedback
+    validations:
+      required: true

@@ -1,0 +1,33 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+      # OpenCV and MediaPipe need these shared libraries on a bare runner
+      - run: sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libglib2.0-0
+      - run: pip install -r requirements.txt
+      # Plain assert scripts, no webcam needed. test_ros*.py need ROS2 (WSL) and are skipped.
+      - run: |
+          for t in test_drone test_hands test_rosio test_game test_courses test_city test_delivery test_editor; do
+            echo "== $t"; python $t.py
+          done
