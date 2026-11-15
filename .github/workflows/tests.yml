@@ -24,7 +24,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       # OpenCV and MediaPipe need these shared libraries on a bare runner
-      - run: sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libglib2.0-0
+      - run: sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libgles2 libglib2.0-0
       - run: pip install -r requirements.txt
       # Plain assert scripts, no webcam needed. test_ros*.py need ROS2 (WSL) and are skipped.
       - run: |
