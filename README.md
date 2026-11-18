@@ -42,6 +42,13 @@ if it feels reversed, set `PITCH_SIGN = -1` in `hands.py`.
 ## Test
 From the project folder in PowerShell: `.venv\Scripts\python test_drone.py` (headless flight checks), `.venv\Scripts\python test_hands.py` (clutch, gestures, filter, camera safety), `.venv\Scripts\python test_rosio.py` (wire format and link), `.venv\Scripts\python test_game.py` (gate crossing, laps, timer, best/ghost, and a pilot that flies the classic and loop courses), `.venv\Scripts\python test_courses.py`, `test_city.py`, `test_delivery.py` (zones, food damage, rating, delivery flights in the sim), `test_shift.py` (delivery shift logic, no sim needed) and `test_editor.py`. ROS2 end to end, in WSL: `bash test_ros.sh`.
 
+**Windows Smart App Control** blocks the unsigned `mujoco.dll` (`OSError: [WinError 4551] An Application Control policy has blocked this file`), so the sim, the app and every test that imports MuJoCo fail on Windows while it is On. It can't exempt one file: either turn it off yourself (Windows Security > App & browser control > Smart App Control; on most Windows 11 builds it can't be turned back on without a reset), or run the tests in WSL, which it does not check. One-time WSL setup (same versions as the Windows venv), then any test:
+```bash
+wsl -d Ubuntu-24.04 -- bash -c "python3 -m venv ~/venvs/hand-drone && ~/venvs/hand-drone/bin/pip install mujoco==4.0.0 numpy==2.4.6 mediapipe==1.2.2 opencv-python-headless==5.0.0.93"
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/Users/jaswi/Downloads/Projects/hand-drone && ~/venvs/hand-drone/bin/python test_shift.py"
+```
+The app itself (webcam + viewer) still needs Windows with Smart App Control off.
+
 ## Files
 `drone.py` MuJoCo model + velocity controller, `hands.py` webcam to commands (camera thread), `main.py` the loop, `rosio.py` + `ros2_bridge.py` the ROS2 link, `game.py` race gates/laps/timer/ghost, `courses.py` + `courses/*.json` course files and the New York generator, `delivery.py` delivery mode, `editor.py` course editor.
 
@@ -66,7 +73,7 @@ Rating (1-3 stars, 0 if failed): 40 % time against par, 35 % food left, 25 % smo
 
 **Delivery shift**: `.venv\Scripts\python main.py --course newyork --shift`. Back-to-back orders between street intersections for a 5-minute shift; the clock starts at your first pickup, and the order in progress when it ends does not count.
 Each delivered order adds its stars and a tip of $5 x its score (a failed order gives 0 stars and no tip), then the next order starts. `r` = new shift.
-Not flown in the sim: MuJoCo is blocked on the dev machine, so only the shift logic is unit-tested (`test_shift.py`), and the `--shift` wiring in `main.py` is only syntax-checked.
+Not flown with a hand: Smart App Control blocks MuJoCo on the dev machine (see Test), so shift mode was checked only by `test_shift.py` (all tests pass in WSL); the `--shift` wiring in `main.py` is only syntax-checked.
 
 ## Course editor
 `.venv\Scripts\python editor.py NAME` opens a top-down map (10 px per metre, +y up) of `courses/NAME.json`, or a new course if it does not exist yet. Then `main.py --course NAME` flies it.
