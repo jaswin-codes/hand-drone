@@ -8,10 +8,10 @@ Fly a simulated quadrotor (MuJoCo, Windows) with webcam hand gestures (OpenCV + 
 - `main.py` fixed-rate sim loop; flags `--ros`, `--game`, `--tilt`, `--pinch`.
 - `rosio.py` UDP packet format shared with `ros2_bridge.py` (runs in WSL, publishes `/odom`, TF, `/cmd_vel`).
 - `game.py` race gates, laps, timer, ghost. `courses.py` + `courses/*.json` course files (validated on load) and the seeded New York generator. `delivery.py` delivery mode (zones, food, rating). `editor.py` top-down course editor.
-- Tests: `test_*.py` (drone, hands, rosio, game, courses, city, delivery, editor) are plain asserts; `test_ros.sh` is the WSL end-to-end ROS2 check.
+- Tests: `test_*.py` (drone, hands, rosio, game, courses, city, delivery, shift, editor) are plain asserts; `test_ros.sh` is the WSL end-to-end ROS2 check.
 
 ## Run / test (Windows PowerShell, project venv)
-- `.venv\Scripts\python test_drone.py`, `test_hands.py`, `test_rosio.py`, `test_game.py`, `test_courses.py`, `test_city.py`, `test_delivery.py`, `test_editor.py`
+- `.venv\Scripts\python test_drone.py`, `test_hands.py`, `test_rosio.py`, `test_game.py`, `test_courses.py`, `test_city.py`, `test_delivery.py`, `test_shift.py`, `test_editor.py`
 - ROS2 end to end, from WSL: `bash test_ros.sh`
 - App: `.venv\Scripts\python main.py [--ros] [--game | --course NAME] [--tilt] [--pinch]`; editor: `.venv\Scripts\python editor.py NAME`
 
