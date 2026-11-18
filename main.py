@@ -6,6 +6,7 @@ Camera and hand tracking run on their own thread; physics and viewer run at a fi
 --tilt: control by hand tilt (wrist roll + finger pitch) instead of hand position.
 --game / --course NAME: race through the gates of a course (courses/NAME.json, default classic) against the clock and your ghost (game.py).
 --course newyork: delivery mode, pick the food up at the orange pad and hover at the green pad in time (delivery.py).
+--shift (with --course newyork): delivery shift, back-to-back orders for 5 minutes, stars and tips add up.
 --ros: the sim flies on /cmd_vel from the ROS2 bridge (ros2_bridge.py in WSL) instead of straight from the hands."""
 import subprocess
 import sys
@@ -28,6 +29,8 @@ FLIPS = {ord("f"): (1, 1), ord("b"): (1, -1), ord("a"): (0, -1), ord("d"): (0, 1
 
 def pick_course():
     """Course for --game / --course NAME, or None; exits with a one-line message if it can't be used."""
+    if "--shift" in sys.argv and "--course" not in sys.argv:
+        sys.exit("--shift needs a city delivery course, e.g. --course newyork")
     if "--course" not in sys.argv and "--game" not in sys.argv:
         return None
     i, name = sys.argv.index("--course") if "--course" in sys.argv else -1, "classic"
@@ -41,6 +44,8 @@ def pick_course():
         sys.exit("no course %r; available: %s" % (name, ", ".join(courses.names())))
     except (ValueError, OSError) as e:
         sys.exit("bad course %r: %s" % (name, e))
+    if "--shift" in sys.argv and not ("city" in c and "pads" in c):
+        sys.exit("--shift needs a city delivery course (with city and pads), e.g. --course newyork")
     if "pads" in c and not ("par" in c and "limit" in c):
         sys.exit("delivery course %r needs par and limit" % name)
     return c
@@ -56,7 +61,7 @@ EVENTS = {"takeoff": drone.takeoff, "land": drone.land, "spin_left": lambda: dro
 seen, blank = 0, np.zeros((480, 640, 3), np.uint8)
 delivering = course is not None and "pads" in course
 race = game.Race(DT, course["gates"], courses.best_file(course), course["laps"]) if course and not delivering else None
-mission = delivery.Delivery(DT, course) if delivering else None  # race or mission, never both
+mission = (delivery.Shift if "--shift" in sys.argv else delivery.Delivery)(DT, course) if delivering else None  # race or mission, never both
 game_on = race or mission
 # WSL2 does not forward UDP from Windows localhost, so target WSL's own (per-boot) IP
 ros = RosLink(subprocess.check_output(["wsl", "hostname", "-I"], text=True).split()[0]) if "--ros" in sys.argv else None
