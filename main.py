@@ -14,8 +14,12 @@ import sys
 import time
 
 import cv2
-import mujoco.viewer
 import numpy as np
+
+try:
+    import mujoco.viewer
+except (ImportError, OSError) as e:  # WinError 4551: Windows Smart App Control blocks the unsigned mujoco.dll
+    sys.exit("MuJoCo could not load (%s).\nOn Windows 11 this is usually Smart App Control; see 'Windows Smart App Control' in README.md." % (e.__cause__ or e))
 
 import courses
 import delivery
@@ -31,6 +35,8 @@ FLIPS = {ord("f"): (1, 1), ord("b"): (1, -1), ord("a"): (0, -1), ord("d"): (0, 1
 
 def pick_course():
     """Course for --game / --course NAME, or None; exits with a one-line message if it can't be used."""
+    if "--tutorial" in sys.argv and ("--course" in sys.argv or "--game" in sys.argv):
+        sys.exit("--tutorial flies without a course; drop --game / --course")
     if "--shift" in sys.argv and "--course" not in sys.argv:
         sys.exit("--shift needs a city delivery course, e.g. --course newyork")
     if "--course" not in sys.argv and "--game" not in sys.argv:
@@ -55,7 +61,8 @@ def pick_course():
 
 course = pick_course()
 cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-assert cap.isOpened(), "cannot open webcam 0"
+if not cap.isOpened():
+    sys.exit("cannot open webcam 0: is it plugged in and not in use by another app (Teams, Zoom, browser)?")
 pilot, drone = HandPilot(cap, tilt="--tilt" in sys.argv, clutch="pinch" if "--pinch" in sys.argv else "palm"), Drone(landed=True, course=course)
 EVENTS = {"takeoff": drone.takeoff, "land": drone.land, "spin_left": lambda: drone.spin(1), "spin_right": lambda: drone.spin(-1),
           "flip_front": lambda: drone.flip(1, 1), "flip_back": lambda: drone.flip(1, -1),
@@ -65,8 +72,6 @@ delivering = course is not None and "pads" in course
 race = game.Race(DT, course["gates"], courses.best_file(course), course["laps"], course.get("medals")) if course and not delivering else None
 mission = (delivery.Shift if "--shift" in sys.argv else delivery.Delivery)(DT, course) if delivering else None  # race or mission, never both
 game_on = race or mission
-if "--tutorial" in sys.argv and course:
-    sys.exit("--tutorial flies without a course; drop --game / --course")
 tut = tutorial.Tutorial(DT) if course is None and ("--tutorial" in sys.argv or tutorial.first_run()) else None
 # WSL2 does not forward UDP from Windows localhost, so target WSL's own (per-boot) IP
 ros = RosLink(subprocess.check_output(["wsl", "hostname", "-I"], text=True).split()[0]) if "--ros" in sys.argv else None
