@@ -62,7 +62,7 @@ EVENTS = {"takeoff": drone.takeoff, "land": drone.land, "spin_left": lambda: dro
           "roll_left": lambda: drone.flip(0, -1), "roll_right": lambda: drone.flip(0, 1)}
 seen, blank = 0, np.zeros((480, 640, 3), np.uint8)
 delivering = course is not None and "pads" in course
-race = game.Race(DT, course["gates"], courses.best_file(course), course["laps"]) if course and not delivering else None
+race = game.Race(DT, course["gates"], courses.best_file(course), course["laps"], course.get("medals")) if course and not delivering else None
 mission = (delivery.Shift if "--shift" in sys.argv else delivery.Delivery)(DT, course) if delivering else None  # race or mission, never both
 game_on = race or mission
 if "--tutorial" in sys.argv and course:

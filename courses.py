@@ -51,6 +51,14 @@ def validate(c):
         out["buildings"] = [_vec(b, 5, "building", positive=(2, 3, 4)) for b in c["buildings"]]
     if "start" in c:
         out["start"] = _vec(c["start"], 2, "start")
+    if "medals" in c:
+        m = c["medals"]
+        if not isinstance(m, (list, tuple)) or len(m) != 3:
+            raise ValueError("medals must be [gold, silver, bronze] seconds")
+        m = [_num(v, "medal time", positive=True) for v in m]
+        if not m[0] < m[1] < m[2]:
+            raise ValueError("medal times must rise: gold < silver < bronze")
+        out["medals"] = m
     for k in ("ceiling", "par", "limit"):
         if k in c:
             out[k] = _num(c[k], k, positive=True)

@@ -38,6 +38,12 @@ for junk in (None, [], "x", 5, [[0, 0, 1], [1, 0, 1]]):
         pass
 nan, inf = float("nan"), float("inf")
 bad(gates=...)  # no gates, no pads
+# medals: [gold, silver, bronze] seconds, strictly rising, all > 0
+assert courses.validate({**good, "medals": [10, 15, 20.5]})["medals"] == [10, 15, 20.5]
+assert "medals" not in courses.validate(good), "medals are optional"
+for m in ([10, 15], [10, 15, 20, 25], [15, 10, 20], [10, 10, 20], [0, 5, 9], [-1, 5, 9], [10, nan, 20], [10, 15, inf], ["10", 15, 20], [True, 15, 20], 10, None):
+    bad(medals=m)
+assert courses.load("classic")["medals"] and courses.load("loop")["medals"], "the race courses ship with medal times"
 bad(gates=[])
 bad(gates=[[0, 0, 1]])  # one gate
 bad(gates="abc")

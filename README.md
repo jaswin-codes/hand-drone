@@ -79,6 +79,9 @@ Courses live in `courses/NAME.json`; `r` resets the drone and the game.
 
 **Races** (`classic`, `loop`): passing gate 1 starts the clock, the last gate (or the last lap) stops it. The next gate is green, passed ones grey.
 Your best run per course is saved to `best_<course>_<hash>.json` (git-ignored; an old `best_run.json` is no longer used; changing a course's gates starts a fresh best) and replays as a white ghost ball.
+At every gate the HUD shows your time against your best run at that gate (`-0.42` = ahead), so you see where you lose time. Best runs saved before splits existed show no deltas until you set a new best.
+**Medals**: `classic` and `loop` have gold / silver / bronze times (shown before the start, and your medal at the finish). Add your own to a course with `"medals": [gold, silver, bronze]` in seconds, rising.
+The shipped medal times are set from the test autopilot (`classic` 16.6 s and `loop` 78.6 s = silver), not from human runs, so they may need tuning once people fly them. Moving gates in the editor keeps the old medal times; edit them in the JSON.
 
 **Delivery** (`newyork`): fly to the orange pad and hover on it (under 1.5 m high, nearly still) for 1 s to pick the food up; the clock starts there.
 Then hover on the green pad for 1 s within the time limit (par 45 s, limit 90 s). A tall beam marks the active pad. The ball above the drone is the food (green to red).
