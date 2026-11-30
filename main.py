@@ -133,5 +133,6 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
         next_t += DT
         time.sleep(max(0.0, next_t - time.perf_counter()))
         next_t = max(next_t, time.perf_counter() - 0.1)  # don't spiral if a frame ran long
+pilot.close()  # before cap.release(), so the worker is not mid-read
 cap.release()
 cv2.destroyAllWindows()

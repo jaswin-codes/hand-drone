@@ -340,6 +340,10 @@ assert pilot2._hint(2.75) == "TAKEOFF 50%", pilot2._hint(2.75)
 pilot2.events.update(3.0, [hand(.25, .5, **THUMB_UP)], False)  # landed: thumbs-up is no event, so no hint
 assert pilot2._hint(3.5) is None, pilot2._hint(3.5)
 pilot2.cap.gate.set()
+# ---- close() stops every worker before exit (a worker still inside MediaPipe at exit aborts the process)
+for p in (pilot, bad, pilot2):
+    p.close()
+    assert not p.thread.is_alive(), "worker must stop on close()"
 
 src = open("main.py").read()  # every gesture event must be wired to the drone in main.py
 for name in hands.TRICKS + ("takeoff", "land"):
