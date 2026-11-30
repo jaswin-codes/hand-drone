@@ -261,7 +261,16 @@ class HandPilot:
         self.cap, self.sticks, self.events = cap, Sticks(tilt, clutch), Events()
         self.flying, self.error = False, None  # main thread sets flying; the worker records any crash in error
         self.reading = Reading(0, 0.0, np.zeros(4), False, None, None)
-        threading.Thread(target=self._run, daemon=True).start()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        """Stop the worker before exit: MediaPipe aborts the process if torn down mid-detect."""
+        self.stop.set()
+        self.thread.join(2)
+        if not self.thread.is_alive():  # a worker stuck in a stalled cap.read() may still call detect later
+            self.landmarker.close()
 
     def latest(self):
         """Newest reading; sticks forced to centre if the camera has stalled."""
@@ -283,7 +292,7 @@ class HandPilot:
     def _run(self):
         t0 = time.perf_counter()
         try:
-            while True:
+            while not self.stop.is_set():
                 ok, frame = self.cap.read()
                 if not ok:
                     time.sleep(0.01)
