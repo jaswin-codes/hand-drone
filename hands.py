@@ -272,7 +272,7 @@ class HandPilot:
 
     def _hint(self, t):
         e = self.events
-        if e.want in TRICKS and not e.done:
+        if e.want and not e.done:  # tricks, and takeoff/land so a new player sees the hold is working
             return "%s %d%%" % (e.want.replace("_", " ").upper(), round(min(100, 100 * (t - e.since) / e.hold())))
 
     def detect(self, frame, ts_ms):
@@ -300,8 +300,8 @@ class HandPilot:
 
 def draw(frame, cmd, info, dbg=None, fingers=None, hint=None):
     h, w = frame.shape[:2]
-    if hint:  # a trick gesture is being held: show it charging
-        cv2.putText(frame, hint, (w // 2 - 90, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 165, 255), 2)
+    if hint:  # a gesture is being held: show it charging (mid-frame, clear of main.py's status and HUD lines)
+        cv2.putText(frame, hint, (w // 2 - 90, h // 2), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 165, 255), 2)
     for right, label in ((False, "ALT / YAW"), (True, "FWD / STRAFE")):
         cv2.rectangle(frame, (int(w * 0.5 * right), 0), (int(w * (0.5 + 0.5 * right)) - 1, h - 1), (90, 90, 90), 1)
         cv2.putText(frame, label, (int(w * (0.75 if right else 0.25)) - 60, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)

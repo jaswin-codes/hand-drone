@@ -7,18 +7,24 @@ Camera and hand tracking run on their own thread; physics and viewer run at a fi
 --game / --course NAME: race through the gates of a course (courses/NAME.json, default classic) against the clock and your ghost (game.py).
 --course newyork: delivery mode, pick the food up at the orange pad and hover at the green pad in time (delivery.py).
 --shift (with --course newyork): delivery shift, back-to-back orders for 5 minutes, stars and tips add up.
+--tutorial: guided first flight (also runs by itself on the very first plain run); k skips it.
 --ros: the sim flies on /cmd_vel from the ROS2 bridge (ros2_bridge.py in WSL) instead of straight from the hands."""
 import subprocess
 import sys
 import time
 
 import cv2
-import mujoco.viewer
 import numpy as np
+
+try:
+    import mujoco.viewer
+except (ImportError, OSError) as e:  # WinError 4551: Windows Smart App Control blocks the unsigned mujoco.dll
+    sys.exit("MuJoCo could not load (%s).\nOn Windows 11 this is usually Smart App Control; see 'Windows Smart App Control' in README.md." % (e.__cause__ or e))
 
 import courses
 import delivery
 import game
+import tutorial
 from drone import Drone
 from hands import HandPilot
 from rosio import RosLink
@@ -29,6 +35,8 @@ FLIPS = {ord("f"): (1, 1), ord("b"): (1, -1), ord("a"): (0, -1), ord("d"): (0, 1
 
 def pick_course():
     """Course for --game / --course NAME, or None; exits with a one-line message if it can't be used."""
+    if "--tutorial" in sys.argv and ("--course" in sys.argv or "--game" in sys.argv):
+        sys.exit("--tutorial flies without a course; drop --game / --course")
     if "--shift" in sys.argv and "--course" not in sys.argv:
         sys.exit("--shift needs a city delivery course, e.g. --course newyork")
     if "--course" not in sys.argv and "--game" not in sys.argv:
@@ -53,16 +61,18 @@ def pick_course():
 
 course = pick_course()
 cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-assert cap.isOpened(), "cannot open webcam 0"
+if not cap.isOpened():
+    sys.exit("cannot open webcam 0: is it plugged in and not in use by another app (Teams, Zoom, browser)?")
 pilot, drone = HandPilot(cap, tilt="--tilt" in sys.argv, clutch="pinch" if "--pinch" in sys.argv else "palm"), Drone(landed=True, course=course)
 EVENTS = {"takeoff": drone.takeoff, "land": drone.land, "spin_left": lambda: drone.spin(1), "spin_right": lambda: drone.spin(-1),
           "flip_front": lambda: drone.flip(1, 1), "flip_back": lambda: drone.flip(1, -1),
           "roll_left": lambda: drone.flip(0, -1), "roll_right": lambda: drone.flip(0, 1)}
 seen, blank = 0, np.zeros((480, 640, 3), np.uint8)
 delivering = course is not None and "pads" in course
-race = game.Race(DT, course["gates"], courses.best_file(course), course["laps"]) if course and not delivering else None
+race = game.Race(DT, course["gates"], courses.best_file(course), course["laps"], course.get("medals")) if course and not delivering else None
 mission = (delivery.Shift if "--shift" in sys.argv else delivery.Delivery)(DT, course) if delivering else None  # race or mission, never both
 game_on = race or mission
+tut = tutorial.Tutorial(DT) if course is None and ("--tutorial" in sys.argv or tutorial.first_run()) else None
 # WSL2 does not forward UDP from Windows localhost, so target WSL's own (per-boot) IP
 ros = RosLink(subprocess.check_output(["wsl", "hostname", "-I"], text=True).split()[0]) if "--ros" in sys.argv else None
 
@@ -75,6 +85,8 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
         if r.seq != seen and r.event:  # act on each camera frame's event once
             EVENTS[r.event]()
         seen = r.seq
+        if tut:
+            tut.update(r.cmd, r.engaged, drone.flying)
         pilot.flying = drone.flying
         cmd = ros.exchange(r.cmd, r.engaged, drone.data) if ros else r.cmd
         prev = drone.pos.copy()
@@ -95,13 +107,18 @@ with mujoco.viewer.launch_passive(drone.model, drone.data) as viewer:
             cv2.putText(frame, "ROS bridge: " + ("connected" if ros.alive else "WAITING (is ros2_bridge.py running?)"),
                         (10, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0) if ros.alive else (0, 0, 255), 2)
         for i, line in enumerate(game_on.hud() if game_on else ()):
-            cv2.putText(frame, line, (10, 115 + 28 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+            cv2.putText(frame, line, (10, 115 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)  # 0.55: ~55 chars fit 640 px
+        for i, line in enumerate(tut.hud() if tut else ()):
+            cv2.putText(frame, line, (10, 115 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
         cv2.putText(frame, "keys: t/y spin 360  f/b flip  a/d roll flip  r reset  q quit", (10, frame.shape[0] - 38),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.45, (200, 200, 200), 1)
         cv2.imshow("hands", frame)
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
             break
+        if key == ord("k") and tut and not tut.finished:  # skip the tutorial for good
+            tutorial.mark_done()
+            tut = None
         if key in FLIPS:
             with viewer.lock():
                 drone.flip(*FLIPS[key])

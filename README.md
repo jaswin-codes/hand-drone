@@ -16,6 +16,11 @@ py -3.11 -m venv .venv
 The hand model (7.5 MB) downloads to `models/` on first run. Python 3.11 or 3.12 needed (MediaPipe wheels).
 Camera window: `q` quits, `r` resets the drone.
 
+**First run**: a plain `main.py` starts a short tutorial (8 steps: take off, forward, back, sideways, climb, turn, hold still, land).
+Each step shows on the camera window and waits until you have actually done it; holding a gesture shows a % charging in the middle of the frame.
+`k` skips it; once finished or skipped it does not come back (delete `.tutorial_done` or run `main.py --tutorial` to repeat it).
+The tutorial logic is tested (`test_tutorial.py`) but has not been flown with a real hand yet.
+
 ## Privacy
 The webcam is processed on your computer only. No video or images are recorded, saved or sent anywhere. The one network request is the first-run download of Google's public MediaPipe hand model into `models/`.
 
@@ -50,7 +55,7 @@ estimated depth, so it is noisier than roll (smoothed by the filter) and its sig
 if it feels reversed, set `PITCH_SIGN = -1` in `hands.py`.
 
 ## Test
-From the project folder in PowerShell: `.venv\Scripts\python test_drone.py` (headless flight checks), `.venv\Scripts\python test_hands.py` (clutch, gestures, filter, camera safety), `.venv\Scripts\python test_rosio.py` (wire format and link), `.venv\Scripts\python test_game.py` (gate crossing, laps, timer, best/ghost, and a pilot that flies the classic and loop courses), `.venv\Scripts\python test_courses.py`, `test_city.py`, `test_delivery.py` (zones, food damage, rating, delivery flights in the sim), `test_shift.py` (delivery shift logic, no sim needed) and `test_editor.py`. ROS2 end to end, in WSL: `bash test_ros.sh`.
+From the project folder in PowerShell: `.venv\Scripts\python test_drone.py` (headless flight checks), `.venv\Scripts\python test_hands.py` (clutch, gestures, filter, camera safety), `.venv\Scripts\python test_rosio.py` (wire format and link), `.venv\Scripts\python test_game.py` (gate crossing, laps, timer, best/ghost, and a pilot that flies the classic and loop courses), `.venv\Scripts\python test_courses.py`, `test_city.py`, `test_delivery.py` (zones, food damage, rating, delivery flights in the sim), `test_shift.py` (delivery shift logic, no sim needed), `test_tutorial.py` (first-flight steps) and `test_editor.py`. ROS2 end to end, in WSL: `bash test_ros.sh`.
 
 **Windows Smart App Control** blocks the unsigned `mujoco.dll` (`OSError: [WinError 4551] An Application Control policy has blocked this file`), so the sim, the app and every test that imports MuJoCo fail on Windows while it is On. It can't exempt one file: either turn it off yourself (Windows Security > App & browser control > Smart App Control; on most Windows 11 builds it can't be turned back on without a reset), or run the tests in WSL, which it does not check. One-time WSL setup (same versions as the Windows venv), then any test:
 ```bash
@@ -74,6 +79,9 @@ Courses live in `courses/NAME.json`; `r` resets the drone and the game.
 
 **Races** (`classic`, `loop`): passing gate 1 starts the clock, the last gate (or the last lap) stops it. The next gate is green, passed ones grey.
 Your best run per course is saved to `best_<course>_<hash>.json` (git-ignored; an old `best_run.json` is no longer used; changing a course's gates starts a fresh best) and replays as a white ghost ball.
+At every gate the HUD shows your time against your best run at that gate (`-0.42` = ahead), so you see where you lose time. Best runs saved before splits existed show no deltas until you set a new best.
+**Medals**: `classic` and `loop` have gold / silver / bronze times (shown before the start, and your medal at the finish). Add your own to a course with `"medals": [gold, silver, bronze]` in seconds, rising.
+The shipped medal times are set from the test autopilot (`classic` 16.6 s and `loop` 78.6 s = silver), not from human runs, so they may need tuning once people fly them. Moving gates in the editor keeps the old medal times; edit them in the JSON.
 
 **Delivery** (`newyork`): fly to the orange pad and hover on it (under 1.5 m high, nearly still) for 1 s to pick the food up; the clock starts there.
 Then hover on the green pad for 1 s within the time limit (par 45 s, limit 90 s). A tall beam marks the active pad. The ball above the drone is the food (green to red).
@@ -116,6 +124,7 @@ Physics and the webcam stay on Windows; a ROS2 Jazzy node in WSL is the ROS face
 6. ROS2: start `ros2_bridge.py` in WSL, then `.venv\Scripts\python main.py --ros`; the camera window says "ROS bridge: connected". Then
    `ros2 topic echo /odom` and fly; try `ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 1.0}}"` with hands idle.
 7. Tricks: take off, make a fist with one hand, then thumbs-up for 0.5 s (spin). Point a finger up (front flip). Check the other hand keeps steering.
+8. Tutorial: delete `.tutorial_done`, run `.venv\Scripts\python main.py`; do each step as shown and check none passes by itself or gets stuck (`k` skips).
 Knobs if it feels off (all in `hands.py`; `RELEASE_DELAY` = how long a grab survives a fist or dropout, `MAX_YAW` = turn speed): `GRAB_RANGE` (palm sizes of hand travel per full stick) and `MAX_RANGE` (cap on that travel, as a fraction of the image; lower = more sensitive), `TILT_RANGE` (radians per full stick; 0.6 is about 35 degrees),
 `DEADZONE`, `MAX_SPEED`/`MAX_CLIMB`/`MAX_YAW`, `PINCH_ON`/`PINCH_OFF` (--pinch only), `TAKEOFF_HOLD`/`LAND_HOLD`/`TRICK_HOLD`.
 

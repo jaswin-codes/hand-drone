@@ -1,6 +1,7 @@
 """Race mode (main.py --game / --course NAME): fly through the gates in order. Passing gate 1 starts the clock,
 passing the last one stops it. With laps >= 1 the gates form a circuit: gate 1 is the lap line and the race ends on
-its last crossing. Your best run is saved and replayed as a ghost."""
+its last crossing. Your best run is saved and replayed as a ghost, with your time against it at every gate (splits).
+A course can set medal times: finishing under one earns gold, silver or bronze."""
 import json
 import math
 import os
@@ -13,6 +14,7 @@ import courses
 W, H = 1.4, 1.2  # gate opening: width, height (m)
 COURSE = courses.load("classic")["gates"]  # gate centres; each faces the next gate
 BEST_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "best_run.json")
+MEDALS = ("GOLD", "SILVER", "BRONZE")
 GREEN, ORANGE, GREY = (0.2, 1, 0.3, 1), (1, 0.55, 0.1, 1), (0.5, 0.55, 0.6, 0.6)
 
 
@@ -38,7 +40,8 @@ def crossed(prev, pos, centre, yaw):
 
 
 class Race:
-    def __init__(self, dt, course=COURSE, best_file=BEST_FILE, laps=0):
+    def __init__(self, dt, course=COURSE, best_file=BEST_FILE, laps=0, medals=None):
+        self.medals = medals  # (gold, silver, bronze) seconds or None
         self.dt, self.course, self.yaws, self.best_file = dt, [np.array(g, dtype=float) for g in course], gate_yaws(course, laps >= 1), best_file
         n = len(course)
         # gate indices in crossing order; self.next is the position in it (laps >= 1: gate 0 opens and closes every lap)
@@ -50,12 +53,16 @@ class Race:
             traj = np.asarray(b["traj"], dtype=float)  # raises on ragged or non-numeric data
             if b["dt"] == dt and float(b["time"]) > 0 and traj.ndim == 2 and traj.shape[1] == 3 and len(traj) > 1 and np.isfinite(traj).all():
                 self.best = {"time": float(b["time"]), "dt": dt, "traj": traj.tolist()}
+                s = b.get("splits")  # older best files have none: no split deltas until a new best
+                if isinstance(s, list) and len(s) == len(self.seq) - 1 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in s):
+                    self.best["splits"] = [float(v) for v in s]
         except (OSError, ValueError, KeyError, TypeError):
             pass  # missing or corrupt best file = no ghost
         self.reset()
 
     def reset(self):
         self.next, self.t, self.traj, self.finished, self.new_best, self.laps_t = 0, None, [], False, False, []
+        self.splits, self.delta = [], None  # race time at each crossing after the start; last split minus best's
 
     def update(self, prev, pos):
         """Call once per physics frame (self.dt apart). Returns 'start' | 'gate' | 'lap' | 'finish' | None."""
@@ -71,12 +78,15 @@ class Race:
         if self.t is None:
             self.t, self.traj = 0.0, [[round(float(v), 3) for v in pos]]
             return "start"
+        self.splits.append(self.t)
+        bs = self.best.get("splits") if self.best else None
+        self.delta = self.t - bs[len(self.splits) - 1] if bs else None
         if self.laps >= 1 and g == 0:
             self.laps_t.append(self.t)
         if self.next == len(self.seq):
             self.finished = True
             if self.best is None or self.t < self.best["time"]:
-                self.best, self.new_best = {"time": self.t, "dt": self.dt, "traj": self.traj}, True
+                self.best, self.new_best = {"time": self.t, "dt": self.dt, "traj": self.traj, "splits": self.splits}, True
                 try:
                     with open(self.best_file, "w") as f:
                         json.dump(self.best, f)
@@ -96,16 +106,24 @@ class Race:
             return None
         return self.best["traj"][min(round(self.t / self.dt), len(self.best["traj"]) - 1)]
 
+    def medal(self, t):
+        """'GOLD' / 'SILVER' / 'BRONZE' for a finish time t, or None (no medal, or the course has no medal times)."""
+        return next((name for name, m in zip(MEDALS, self.medals or ()) if t <= m), None)
+
     def hud(self):
         n = len(self.course)
         best = "" if self.best is None else "   best %.2f s" % self.best["time"]
+        targets = "medals: " + "  ".join("%s %g s" % (k.lower(), m) for k, m in zip(MEDALS, self.medals)) if self.medals else ""
         if self.finished:
             laps = "".join(" %.1f" % (b - a) for a, b in zip([0] + self.laps_t, self.laps_t))
-            return ["FINISHED %.2f s%s%s   (r = retry)" % (self.t, "  laps" + laps if laps else "", "  NEW BEST!" if self.new_best else ""), best.strip()]
+            m = self.medal(self.t) or ("no medal" if self.medals else "")
+            lines = ["FINISHED %.2f s %s%s   (r = retry)" % (self.t, m, "  NEW BEST!" if self.new_best else ""), ("laps" + laps + best).strip() if laps else best.strip()]
+            return lines + ([targets] if targets else [])
         if self.t is None:
-            return ["Fly through gate 1 to start the clock" + best]
+            return ["Fly through gate 1 to start the clock" + best] + ([targets] if targets else [])
         lap = "LAP %d/%d  " % ((self.next - 1) // n + 1, self.laps) if self.laps >= 1 else ""
-        return ["%sGATE %d/%d   %.2f s%s" % (lap, (self.next - 1) % n + 1 if lap else self.next, n, self.t, best)]
+        delta = "   %+.2f" % self.delta if self.delta is not None else ""
+        return ["%sGATE %d/%d   %.2f s%s%s" % (lap, (self.next - 1) % n + 1 if lap else self.next, n, self.t, delta, best)]
 
 
 def _box(scn, centre, yaw, local, size, rgba):

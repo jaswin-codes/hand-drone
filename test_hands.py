@@ -335,6 +335,10 @@ free = [lm for i, lm in enumerate([hand(.75, .5), hand(.25, .5, **THUMB_UP)]) if
 assert len(free) == 1 and gesture(free[0]) == "thumbs_up", "only the non-steering hand is free"
 pilot2.events.update(1.0, free, True)
 assert pilot2._hint(1.2) == "SPIN LEFT 40%", pilot2._hint(1.2)
+pilot2.events.update(2.0, [hand(.75, .5)], False)  # landed, open palm: takeoff charging
+assert pilot2._hint(2.75) == "TAKEOFF 50%", pilot2._hint(2.75)
+pilot2.events.update(3.0, [hand(.25, .5, **THUMB_UP)], False)  # landed: thumbs-up is no event, so no hint
+assert pilot2._hint(3.5) is None, pilot2._hint(3.5)
 pilot2.cap.gate.set()
 
 src = open("main.py").read()  # every gesture event must be wired to the drone in main.py
