@@ -55,7 +55,7 @@ estimated depth, so it is noisier than roll (smoothed by the filter) and its sig
 if it feels reversed, set `PITCH_SIGN = -1` in `hands.py`.
 
 ## Test
-From the project folder in PowerShell: `.venv\Scripts\python test_drone.py` (headless flight checks), `.venv\Scripts\python test_hands.py` (clutch, gestures, filter, camera safety), `.venv\Scripts\python test_rosio.py` (wire format and link), `.venv\Scripts\python test_game.py` (gate crossing, laps, timer, best/ghost, and a pilot that flies the classic and loop courses), `.venv\Scripts\python test_courses.py`, `test_city.py`, `test_delivery.py` (zones, food damage, rating, delivery flights in the sim), `test_shift.py` (delivery shift logic, no sim needed), `test_tutorial.py` (first-flight steps) and `test_editor.py`. ROS2 end to end, in WSL: `bash test_ros.sh`.
+From the project folder in PowerShell: `.venv\Scripts\python test_drone.py` (headless flight checks), `.venv\Scripts\python test_hands.py` (clutch, gestures, filter, camera safety), `.venv\Scripts\python test_rosio.py` (wire format and link), `.venv\Scripts\python test_game.py` (gate crossing, laps, timer, best/ghost, and a pilot that flies the classic and loop courses), `.venv\Scripts\python test_courses.py`, `test_city.py`, `test_delivery.py` (zones, food damage, rating, delivery flights in the sim), `test_shift.py` (delivery shift logic, no sim needed), `test_tutorial.py` (first-flight steps) and `test_editor.py`, and `test_step_response.py` (controller step response). ROS2 end to end, in WSL: `bash test_ros.sh`.
 
 **Windows Smart App Control** blocks the unsigned `mujoco.dll` (`OSError: [WinError 4551] An Application Control policy has blocked this file`), so the sim, the app and every test that imports MuJoCo fail on Windows while it is On. It can't exempt one file: either turn it off yourself (Windows Security > App & browser control > Smart App Control; on most Windows 11 builds it can't be turned back on without a reset), or run the tests in WSL, which it does not check. One-time WSL setup (same versions as the Windows venv), then any test:
 ```bash
@@ -63,6 +63,18 @@ wsl -d Ubuntu-24.04 -- bash -c "python3 -m venv ~/venvs/hand-drone && ~/venvs/ha
 wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/Users/jaswi/Downloads/Projects/hand-drone && ~/venvs/hand-drone/bin/python test_shift.py"
 ```
 The app itself (webcam + viewer) still needs Windows with Smart App Control off.
+
+## Step response
+`.venv\Scripts\python step_response.py` commands a step on each stick axis from hover in an empty field (headless, about a second) and prints rise time (10-90 %), overshoot, settling time (2 % band) and steady-state error. Measured here (MuJoCo 4.1.0, Linux; the sim is deterministic but this was not run on Windows):
+
+| axis | step | rise | overshoot | settle | steady-state error |
+|---|---|---|---|---|---|
+| forward | 1 m/s | 0.87 s | 0 % | 1.65 s | < 0.001 m/s |
+| strafe | 1 m/s | 0.87 s | 0 % | 1.65 s | < 0.001 m/s |
+| climb | 0.5 m/s | 0.32 s | 17.6 % | 2.07 s | < 0.001 m/s |
+| yaw rate | 1 rad/s | 0.68 s | 0 % | 1.18 s | < 0.001 rad/s |
+
+Forward and strafe are the acceleration-limited (0.3 g) tilt response; climb overshoots because the height target keeps moving while the thrust loop catches up. `test_step_response.py` checks the metric maths and loose bounds on these numbers.
 
 ## Files
 `drone.py` MuJoCo model + velocity controller, `hands.py` webcam to commands (camera thread), `main.py` the loop, `rosio.py` + `ros2_bridge.py` the ROS2 link, `game.py` race gates/laps/timer/ghost, `courses.py` + `courses/*.json` course files and the New York generator, `delivery.py` delivery mode, `editor.py` course editor.
