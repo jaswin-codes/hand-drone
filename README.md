@@ -1,7 +1,24 @@
 # hand-drone
 
-Fly a simulated quadrotor (MuJoCo) with your hands through the webcam (OpenCV + MediaPipe).
-Plain Python on Windows; ROS2 is optional, through WSL (see below).
+[![tests](https://github.com/jaswin-codes/hand-drone/actions/workflows/tests.yml/badge.svg)](https://github.com/jaswin-codes/hand-drone/actions/workflows/tests.yml)
+
+Fly a simulated quadrotor with your bare hands: hold up an open palm in front of your webcam to take off,
+then use each hand like an RC stick. Race through gates against your own ghost, or deliver food through a stylised New York.
+
+Python · MuJoCo physics · MediaPipe hand tracking · OpenCV · optional ROS2 bridge · built with Claude Code
+
+**Demo video (1 min 16 s): [youtu.be/Y1KR7LeaBXo](https://youtu.be/Y1KR7LeaBXo)**
+
+| Fly and do tricks | Race your ghost | Deliver in New York |
+|---|---|---|
+| ![Front flip from a pointing hand](docs/showcase/1-flip.png) | ![Racing through gates](docs/showcase/2-race.png) | ![Carrying food to the green pad](docs/showcase/3-delivery.png) |
+
+In the video and screenshots the hands are scripted: generated hand positions go through the real gesture code, which flies the real simulation. No webcam was used.
+
+## How it was built
+Jaswin Chinthala built it with Claude Code, starting in November 2026: first hands to drone, then the ROS2 bridge, tricks, courses, the delivery game and the tutorial.
+Flying it with real hands shaped the controls. The pinch grip was awkward, so an open palm became the default, and tricks moved to free-hand gestures because both hands are busy steering.
+The tests fly the race courses and the delivery route in the physics sim with a simple autopilot, and run on every push.
 
 ## Requirements
 - Windows with Python 3.11 or 3.12 and a webcam (the sim and hand tracking are tested on Windows; ROS2 is optional, via WSL)
@@ -60,7 +77,7 @@ From the project folder in PowerShell: `.venv\Scripts\python test_drone.py` (hea
 **Windows Smart App Control** blocks the unsigned `mujoco.dll` (`OSError: [WinError 4551] An Application Control policy has blocked this file`), so the sim, the app and every test that imports MuJoCo fail on Windows while it is On. It can't exempt one file: either turn it off yourself (Windows Security > App & browser control > Smart App Control; on most Windows 11 builds it can't be turned back on without a reset), or run the tests in WSL, which it does not check. One-time WSL setup (same versions as the Windows venv), then any test:
 ```bash
 wsl -d Ubuntu-24.04 -- bash -c "python3 -m venv ~/venvs/hand-drone && ~/venvs/hand-drone/bin/pip install mujoco==4.0.0 numpy==2.4.6 mediapipe==1.2.2 opencv-python-headless==5.0.0.93"
-wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/Users/jaswi/Downloads/Projects/hand-drone && ~/venvs/hand-drone/bin/python test_shift.py"
+wsl -d Ubuntu-24.04 -- bash -c "cd /mnt/c/path/to/hand-drone && ~/venvs/hand-drone/bin/python test_shift.py"
 ```
 The app itself (webcam + viewer) still needs Windows with Smart App Control off.
 
@@ -103,7 +120,7 @@ Rating (1-3 stars, 0 if failed): 40 % time against par, 35 % food left, 25 % smo
 
 **Delivery shift**: `.venv\Scripts\python main.py --course newyork --shift`. Back-to-back orders between street intersections for a 5-minute shift; the clock starts at your first pickup, and the order in progress when it ends does not count.
 Each delivered order adds its stars and a tip of $5 x its score (a failed order gives 0 stars and no tip), then the next order starts. `r` = new shift.
-Not flown with a hand: Smart App Control blocks MuJoCo on the dev machine (see Test), so shift mode was checked only by `test_shift.py` (all tests pass in WSL); the `--shift` wiring in `main.py` is only syntax-checked.
+Not flown with a real hand yet: `test_shift.py` checks the rules, and `main.py --shift` has only been run with a blank camera.
 
 ## Course editor
 `.venv\Scripts\python editor.py NAME` opens a top-down map (10 px per metre, +y up) of `courses/NAME.json`, or a new course if it does not exist yet. Then `main.py --course NAME` flies it.
